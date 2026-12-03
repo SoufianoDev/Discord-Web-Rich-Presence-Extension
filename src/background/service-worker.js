@@ -6,11 +6,15 @@ if (!globalThis.PresenceProtocol && typeof importScripts === "function") {
 
 const nativeHostName = "com.soufianodev.better_rich_presence";
 const nativeRetryDelay = 3000;
+const nativeReconnectDelays = [30000, 60000, 120000, 300000];
+const nativeReconnectAlarm = "native-host-reconnect";
 const storageArea = extensionApi.storage.session ?? extensionApi.storage.local;
 
 let nativePort = null;
 let nativeStatus = "not-connected";
 let lastNativeAttempt = 0;
+let nativeReconnectAttempt = 0;
+let nativeReconnectScheduled = false;
 let selectedTarget = null;
 const discordTabs = new Map();
 const accountLabels = new Map();
@@ -70,6 +74,21 @@ function detectBrowserName() {
   return "chrome";
 }
 
+function scheduleNativeReconnect() {
+  if (nativeReconnectScheduled) return;
+  const index = Math.min(nativeReconnectAttempt, nativeReconnectDelays.length - 1);
+  const delay = nativeReconnectDelays[index];
+  nativeReconnectAttempt = Math.min(nativeReconnectAttempt + 1, nativeReconnectDelays.length - 1);
+  nativeReconnectScheduled = true;
+  extensionApi.alarms.create(nativeReconnectAlarm, { when: Date.now() + delay });
+}
+
+extensionApi.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name !== nativeReconnectAlarm) return;
+  nativeReconnectScheduled = false;
+  if (!nativePort) connectNativeHost();
+});
+
 function connectNativeHost() {
   if (nativePort) return true;
   if (Date.now() - lastNativeAttempt < nativeRetryDelay) return false;
@@ -82,6 +101,11 @@ function connectNativeHost() {
       if (!message || message.protocolVersion !== PresenceProtocol.protocolVersion) return;
       if (message.type === "host-status") {
         nativeStatus = message.status === "ready" ? "connected" : "unavailable";
+        if (message.status === "ready") {
+          nativeReconnectAttempt = 0;
+          nativeReconnectScheduled = false;
+          extensionApi.alarms.clear(nativeReconnectAlarm);
+        }
       } else if (message.type === "set-activity") {
         applyHostActivity(message.activity);
       } else if (message.type === "clear-activity") {
@@ -92,6 +116,7 @@ function connectNativeHost() {
       const error = extensionApi.runtime.lastError;
       nativePort = null;
       nativeStatus = error ? "unavailable" : "not-connected";
+      scheduleNativeReconnect();
     });
     nativePort.postMessage({
       protocolVersion: PresenceProtocol.protocolVersion,
@@ -104,6 +129,7 @@ function connectNativeHost() {
   } catch {
     nativePort = null;
     nativeStatus = "unavailable";
+    scheduleNativeReconnect();
     return false;
   }
 }
@@ -116,6 +142,7 @@ function postToNativeHost(message) {
   } catch {
     nativePort = null;
     nativeStatus = "unavailable";
+    scheduleNativeReconnect();
     return false;
   }
 }

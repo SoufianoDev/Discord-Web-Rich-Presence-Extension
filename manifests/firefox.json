@@ -3,7 +3,7 @@
   "name": "Discord Web Rich Presence",
   "version": "0.1.0",
   "description": "Publish Better Rich Presence activity to a selected Discord Web session.",
-  "permissions": ["nativeMessaging", "storage", "tabs", "scripting"],
+  "permissions": ["nativeMessaging", "storage", "tabs", "scripting", "alarms"],
   "host_permissions": ["https://discord.com/*"],
   "background": {
     "scripts": ["src/shared/protocol.js", "src/background/service-worker.js"]

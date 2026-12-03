@@ -15,7 +15,7 @@ assert.deepEqual(chromiumManifest.host_permissions, ["https://discord.com/*"]);
 assert.deepEqual(firefoxManifest.host_permissions, ["https://discord.com/*"]);
 
 for (const manifest of [chromiumManifest, firefoxManifest]) {
-  for (const permission of ["nativeMessaging", "scripting", "storage", "tabs"]) {
+  for (const permission of ["nativeMessaging", "scripting", "storage", "tabs", "alarms"]) {
     assert.ok(manifest.permissions.includes(permission));
   }
   assert.ok(manifest.content_scripts.some((script) => script.matches.includes("https://discord.com/*")));

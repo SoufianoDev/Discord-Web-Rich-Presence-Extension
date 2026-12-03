@@ -58,3 +58,10 @@ The adapter must report an unavailable dispatcher rather than guessing when Disc
 - The background worker restores saved tab metadata, checks that the selected tab is still an open Discord Web tab, and only then reconnects to the desktop host.
 - Every newly opened Native Messaging connection re-announces the restored target after storage restoration completes. This prevents the startup race where the host connects before the selected tab has been restored.
 - Changing the selected tab clears the old tab activity before the new target is announced. Switching to another browser target clears the previous browser target at the desktop bridge.
+
+## Desktop app lifecycle
+
+- The native host re-reads the per-install configuration while waiting for the desktop app to start. It retries the authenticated loopback connection once per second, so a desktop restart can replace the port and token without requiring the extension to be reinstalled.
+- If the native host process itself exits, the extension reconnects using persistent browser alarms and bounded backoff. A successful handshake resets the backoff. This does not poll Discord tabs.
+- Chrome, Edge, Brave, Vivaldi, and Firefox host registration is implemented on Linux and Windows. macOS host registration is not implemented yet.
+- Firefox distributed as Snap or Flatpak may require Mozilla's WebExtensions XDG portal or Native Messaging proxy before the browser can launch a host outside its sandbox.

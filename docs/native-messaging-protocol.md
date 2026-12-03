@@ -112,3 +112,7 @@ Clear activity:
 - Activity strings are length-limited before dispatch.
 - The native host must allow only the published extension ID(s).
 - The native host must not write logs to stdout; stdout is reserved for framed messages.
+
+## Reconnection
+
+The native host repeatedly reads the current per-install config and attempts the authenticated loopback connection until the desktop app is available. It re-reads the config on every retry so app restarts can use a new port and token. If the host process exits, the extension schedules a persistent browser alarm with bounded backoff and re-announces the selected target after a successful reconnect.

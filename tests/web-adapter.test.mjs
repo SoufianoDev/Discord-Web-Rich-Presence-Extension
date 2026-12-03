@@ -24,3 +24,11 @@ test("missing Discord asset utilities degrade to text-only activity", () => {
   assert.match(source, /delete nextActivity\.assets\.small_image/);
   assert.match(source, /discord-assets-module-not-found/);
 });
+
+
+test("native host reconnect uses persistent browser alarms with bounded backoff", () => {
+  assert.match(source, /function scheduleNativeReconnect\(\)/);
+  assert.match(source, /nativeReconnectDelays = \[30000, 60000, 120000, 300000\]/);
+  assert.match(source, /extensionApi\.alarms\.onAlarm\.addListener/);
+  assert.match(source, /scheduleNativeReconnect\(\);/);
+});

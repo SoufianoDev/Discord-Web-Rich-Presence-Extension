@@ -35,7 +35,7 @@ npm run package:chromium
 npm run package:firefox
 ```
 
-Load `dist/chromium` as an unpacked extension in Chrome, Edge, Brave, or Vivaldi. Load `dist/firefox` as a temporary add-on in Firefox.
+Load `dist/chromium` as an unpacked extension in Chrome, Edge, Brave, or Vivaldi. Load `dist/firefox` as a temporary add-on in Firefox. The desktop companion registers Native Messaging on Linux and Windows; macOS registration is not implemented. Firefox Snap/Flatpak packages may require the Mozilla Native Messaging portal/proxy.
 
 ## Companion desktop app
 
