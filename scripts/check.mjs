@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { access, readFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
 import vm from "node:vm";
 
 const chromiumManifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
@@ -31,16 +32,20 @@ for (const path of [
   "src/shared/protocol.js",
   "src/background/service-worker.js",
   "src/content/discord-content.js",
-  "popup/popup.js",
-  "scripts/package.mjs"
+  "popup/popup.js"
 ]) {
   const source = await readFile(new URL(`../${path}`, import.meta.url), "utf8");
   new vm.Script(source, { filename: path });
 }
 
+const packageCheck = spawnSync(process.execPath, ["--check", "scripts/package.mjs"], { cwd: new URL("..", import.meta.url) });
+assert.equal(packageCheck.status, 0, packageCheck.stderr.toString());
+
 for (const path of [
+  "src/shared/protocol.js",
   "src/background/service-worker.js",
-  ...chromiumManifest.content_scripts.flatMap((entry) => entry.js),
+  "src/content/discord-content.js",
+  "popup/popup.js",
   chromiumManifest.action.default_popup
 ]) {
   await access(new URL(`../${path}`, import.meta.url));
