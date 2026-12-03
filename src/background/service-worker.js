@@ -4,6 +4,7 @@ const extensionApi = globalThis.browser ?? globalThis.chrome;
 if (!globalThis.PresenceProtocol) {
   importScripts("../shared/protocol.js");
 }
+
 const nativeHostName = "com.soufianodev.better_rich_presence";
 const nativeRetryDelay = 5000;
 
@@ -12,9 +13,31 @@ let nativeStatus = "not-connected";
 let lastNativeAttempt = 0;
 const discordTabs = new Map();
 
+const tabStateReady = extensionApi.storage.session
+  .get("trackedDiscordTabs")
+  .then(({ trackedDiscordTabs = [] }) => {
+    for (const [tabId, state] of trackedDiscordTabs) {
+      if (Number.isSafeInteger(tabId) && state && typeof state.visible === "boolean") {
+        discordTabs.set(tabId, state);
+      }
+    }
+  })
+  .catch(() => {});
+
+async function persistTabStates() {
+  try {
+    await extensionApi.storage.session.set({
+      trackedDiscordTabs: [...discordTabs.entries()]
+    });
+  } catch {
+    // The in-memory state still works if session storage is unavailable.
+  }
+}
+
 function isDiscordSender(sender) {
   try {
-    return sender?.tab?.url && new URL(sender.tab.url).origin === "https://discord.com";
+    const documentUrl = sender?.url ?? sender?.tab?.url;
+    return documentUrl && new URL(documentUrl).origin === "https://discord.com";
   } catch {
     return false;
   }
@@ -47,13 +70,9 @@ function connectNativeHost() {
     });
 
     nativePort.onDisconnect.addListener(() => {
+      const error = extensionApi.runtime.lastError;
       nativePort = null;
-      nativeStatus = "unavailable";
-    });
-
-    nativePort.onDisconnect.addListener(() => {
-      // Accessing lastError here consumes the browser's connection error.
-      void extensionApi.runtime.lastError;
+      nativeStatus = error ? "unavailable" : "not-connected";
     });
 
     nativePort.postMessage({
@@ -87,34 +106,53 @@ function postToNativeHost(payload) {
 
 extensionApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "get-extension-status") {
-    sendResponse({
-      nativeStatus,
-      trackedDiscordTabs: discordTabs.size,
-      accountIdentification: "unavailable"
+    tabStateReady.then(() => {
+      sendResponse({
+        nativeStatus,
+        trackedDiscordTabs: discordTabs.size,
+        accountIdentification: "unavailable"
+      });
     });
-    return false;
+    return true;
   }
 
   if (message?.type !== "discord-tab-state" || !isDiscordSender(sender)) {
     return false;
   }
 
-  const payload = PresenceProtocol.toNativeTabState(message, sender.tab);
-  if (!payload) {
-    sendResponse({ ok: false });
-    return false;
-  }
+  tabStateReady.then(async () => {
+    const tabId = sender.tab?.id;
 
-  discordTabs.set(sender.tab.id, payload.tab);
-  const delivered = postToNativeHost(payload);
-  sendResponse({ ok: true, nativeStatus, delivered });
-  return false;
+    if (message.phase === "pagehide") {
+      if (discordTabs.delete(tabId)) {
+        await persistTabStates();
+        postToNativeHost(PresenceProtocol.toNativeTabClosed(tabId));
+      }
+      sendResponse({ ok: true, nativeStatus, delivered: false });
+      return;
+    }
+
+    const payload = PresenceProtocol.toNativeTabState(message, sender.tab);
+    if (!payload) {
+      sendResponse({ ok: false });
+      return;
+    }
+
+    discordTabs.set(tabId, payload.tab);
+    await persistTabStates();
+    const delivered = postToNativeHost(payload);
+    sendResponse({ ok: true, nativeStatus, delivered });
+  });
+  return true;
 });
 
 extensionApi.tabs.onRemoved.addListener((tabId) => {
-  if (!discordTabs.delete(tabId)) {
-    return;
-  }
+  tabStateReady.then(async () => {
+    if (!discordTabs.delete(tabId)) {
+      return;
+    }
 
-  postToNativeHost(PresenceProtocol.toNativeTabClosed(tabId));
+    await persistTabStates();
+    postToNativeHost(PresenceProtocol.toNativeTabClosed(tabId));
+  });
 });
