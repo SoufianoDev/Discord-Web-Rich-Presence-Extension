@@ -49,6 +49,15 @@ function isDiscordSender(sender) {
   return isDiscordUrl(sender?.url ?? sender?.tab?.url);
 }
 
+function detectBrowserName() {
+  const userAgent = navigator.userAgent;
+  if (/Firefox\//i.test(userAgent)) return "firefox";
+  if (/Edg\//i.test(userAgent)) return "edge";
+  if (/Vivaldi\//i.test(userAgent)) return "vivaldi";
+  if (navigator.brave) return "brave";
+  return "chrome";
+}
+
 function connectNativeHost() {
   if (nativePort) return true;
   if (Date.now() - lastNativeAttempt < nativeRetryDelay) return false;
@@ -75,7 +84,8 @@ function connectNativeHost() {
     nativePort.postMessage({
       protocolVersion: PresenceProtocol.protocolVersion,
       type: "hello",
-      client: "discord-web-rich-presence-extension"
+      client: "discord-web-rich-presence-extension",
+      browser: detectBrowserName()
     });
     if (selectedTarget && Number.isSafeInteger(selectedTarget.tabId)) {
       nativePort.postMessage({
@@ -266,6 +276,7 @@ async function applyHostActivity(source) {
 
 extensionApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "get-extension-status") {
+    connectNativeHost();
     restored.then(async () => {
       sendResponse({
         nativeStatus,

@@ -88,7 +88,7 @@ Set activity:
       "small_text": "Rust"
     },
     "timestamps": {
-      "start": 1700000000
+      "start": 1700000000000
     }
   }
 }

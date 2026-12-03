@@ -72,7 +72,7 @@ test("normalizes a valid activity and keeps HTTPS assets only", () => {
   assert.equal(activity.type, 0);
   assert.equal(activity.assets.large_image, "https://cdn.example.com/vscode.png");
   assert.equal("small_image" in activity.assets, false);
-  assert.deepEqual(JSON.parse(JSON.stringify(activity.timestamps)), { start: 1700000000 });
+  assert.deepEqual(JSON.parse(JSON.stringify(activity.timestamps)), { start: 1700000000000 });
 });
 
 test("rejects malformed Application IDs and invalid payloads", () => {

@@ -61,7 +61,9 @@
     }
 
     const start = source.timestamps?.start;
-    if (Number.isSafeInteger(start) && start > 0) activity.timestamps = { start };
+    if (Number.isSafeInteger(start) && start > 0) {
+      activity.timestamps = { start: start < 10000000000 ? start * 1000 : start };
+    }
     return activity;
   }
 
