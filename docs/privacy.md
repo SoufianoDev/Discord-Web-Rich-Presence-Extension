@@ -14,4 +14,4 @@ The content script reports only whether the Discord tab is visible and focused, 
 
 The account label in the popup is entered by the user. It is only a local grouping hint for tab failover, not an identity verified by Discord. Use the same label only for tabs signed into the same Discord account.
 
-The page adapter locates Discord Web's internal activity dispatcher and sends an activity object. It does not inspect authentication state or access private account data. This relies on undocumented Discord Web internals and may stop working after a web-client update.
+The page adapter locates Discord Web's internal Flux dispatcher, resolves image URLs using the internal ApplicationAssetUtils module, and sends an activity object. It does not inspect authentication state or access private account data. These are undocumented Discord Web internals and may stop working after a web-client update.
