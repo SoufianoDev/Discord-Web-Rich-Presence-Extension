@@ -14,7 +14,8 @@ Handshake:
 {
   "protocolVersion": 1,
   "type": "hello",
-  "client": "discord-web-rich-presence-extension"
+  "client": "discord-web-rich-presence-extension",
+  "browser": "chrome"
 }
 ```
 
@@ -88,7 +89,7 @@ Set activity:
       "small_text": "Rust"
     },
     "timestamps": {
-      "start": 1700000000000
+      "start": 1700000000
     }
   }
 }
