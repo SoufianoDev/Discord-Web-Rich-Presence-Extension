@@ -38,6 +38,11 @@ for (const path of [
   new vm.Script(source, { filename: path });
 }
 
+const backgroundSource = await readFile(new URL("../src/background/service-worker.js", import.meta.url), "utf8");
+assert.match(backgroundSource, /candidate\.getCurrentUser/);
+assert.match(backgroundSource, /identity\.id !== target\.accountId/);
+assert.doesNotMatch(backgroundSource, /window\.localStorage|document\.cookie|chrome\.cookies|browser\.cookies/);
+
 const packageCheck = spawnSync(process.execPath, ["--check", "scripts/package.mjs"], { cwd: new URL("..", import.meta.url) });
 assert.equal(packageCheck.status, 0, packageCheck.stderr.toString());
 

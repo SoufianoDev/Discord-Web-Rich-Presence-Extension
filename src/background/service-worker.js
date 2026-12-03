@@ -17,25 +17,20 @@ let nativeReconnectAttempt = 0;
 let nativeReconnectScheduled = false;
 let selectedTarget = null;
 const discordTabs = new Map();
-const accountLabels = new Map();
 
-const restored = storageArea.get(["trackedDiscordTabs", "accountLabels", "selectedTarget"])
-  .then(async ({ trackedDiscordTabs = [], accountLabels: savedLabels = [], selectedTarget: savedTarget = null }) => {
+const restored = storageArea.get(["trackedDiscordTabs", "selectedTarget"])
+  .then(async ({ trackedDiscordTabs = [], selectedTarget: savedTarget = null }) => {
     for (const [tabId, state] of trackedDiscordTabs) {
       if (Number.isSafeInteger(tabId) && state && typeof state.visible === "boolean") discordTabs.set(tabId, state);
     }
-    for (const [tabId, label] of savedLabels) {
-      if (Number.isSafeInteger(tabId) && typeof label === "string") accountLabels.set(tabId, label);
+    if (savedTarget && Number.isSafeInteger(savedTarget.tabId) && isDiscordUserId(savedTarget.accountId)) {
+      selectedTarget = savedTarget;
     }
-    if (savedTarget && Number.isSafeInteger(savedTarget.tabId)) selectedTarget = savedTarget;
 
     const tabs = await extensionApi.tabs.query({ url: "https://discord.com/*" });
     const openIds = new Set(tabs.map((tab) => tab.id));
     for (const tabId of discordTabs.keys()) {
-      if (!openIds.has(tabId)) {
-        discordTabs.delete(tabId);
-        accountLabels.delete(tabId);
-      }
+      if (!openIds.has(tabId)) discordTabs.delete(tabId);
     }
     if (selectedTarget && !openIds.has(selectedTarget.tabId)) selectedTarget = null;
     await persistState();
@@ -47,10 +42,28 @@ async function persistState() {
   try {
     await storageArea.set({
       trackedDiscordTabs: [...discordTabs.entries()],
-      accountLabels: [...accountLabels.entries()],
       selectedTarget
     });
   } catch {}
+}
+
+async function invalidateSelectedTarget(reason) {
+  const previous = selectedTarget;
+  if (!previous) return;
+  selectedTarget = null;
+  await persistState();
+  postToNativeHost({
+    protocolVersion: PresenceProtocol.protocolVersion,
+    type: "target-unavailable",
+    previousTabId: previous.tabId,
+    accountId: previous.accountId,
+    reason
+  });
+}
+
+function isDiscordUserId(value) {
+  return typeof value === "string" && value.length >= 17 && value.length <= 20 &&
+    [...value].every((character) => character >= "0" && character <= "9");
 }
 
 function isDiscordUrl(value) {
@@ -152,28 +165,87 @@ function announceSelectedTarget(reason) {
   return message ? postToNativeHost(message) : false;
 }
 
-async function listDiscordTabs() {
-  const tabs = await extensionApi.tabs.query({ url: "https://discord.com/*" });
-  return tabs
-    .filter((tab) => Number.isSafeInteger(tab.id))
-    .map((tab) => ({
-      tabId: tab.id,
-      windowId: Number.isSafeInteger(tab.windowId) ? tab.windowId : null,
-      active: Boolean(tab.active),
-      visible: discordTabs.get(tab.id)?.visible ?? false,
-      accountLabel: accountLabels.get(tab.id) ?? "",
-      selected: selectedTarget?.tabId === tab.id
-    }))
-    .sort((a, b) => Number(b.active) - Number(a.active) || (a.windowId ?? 0) - (b.windowId ?? 0) || a.tabId - b.tabId);
+async function readAccountIdentity(tabId) {
+  const tab = await extensionApi.tabs.get(tabId).catch(() => null);
+  if (!tab || !isDiscordUrl(tab.url)) return null;
+
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      const results = await extensionApi.scripting.executeScript({
+        target: { tabId },
+        world: "MAIN",
+        func: () => {
+          try {
+            const chunks = window.webpackChunkdiscord_app;
+            if (!Array.isArray(chunks)) return null;
+            let webpackRequire;
+            chunks.push([[Symbol("brp-account-probe")], {}, (require) => { webpackRequire = require; }]);
+            chunks.pop();
+            if (!webpackRequire?.c) return null;
+
+            for (const module of Object.values(webpackRequire.c)) {
+              const exports = module?.exports;
+              if (!exports || (typeof exports !== "object" && typeof exports !== "function")) continue;
+              const candidates = [exports, exports.default, ...Object.values(exports)];
+              for (const candidate of candidates) {
+                if (!candidate || typeof candidate.getCurrentUser !== "function") continue;
+                try {
+                  const user = candidate.getCurrentUser();
+                  const id = typeof user?.id === "string" ? user.id : "";
+                  const username = typeof user?.username === "string" ? user.username.trim() : "";
+                  const validId = id.length >= 17 && id.length <= 20 && [...id].every((character) => character >= "0" && character <= "9");
+                  if (!validId || !username) continue;
+                  const globalName = typeof user.globalName === "string" ? user.globalName.trim() : "";
+                  return { id, username: username.slice(0, 48), displayName: (globalName || username).slice(0, 48) };
+                } catch {}
+              }
+            }
+            return null;
+          } catch {
+            return null;
+          }
+        }
+      });
+      const identity = results?.[0]?.result;
+      if (identity && isDiscordUserId(identity.id) && typeof identity.displayName === "string") return identity;
+    } catch {}
+    if (attempt < 4) await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+  return null;
 }
 
-async function setTarget(tabId, accountLabel, reason = "user-selected") {
+async function listDiscordTabs() {
+  const tabs = await extensionApi.tabs.query({ url: "https://discord.com/*" });
+  return Promise.all(tabs
+    .filter((tab) => Number.isSafeInteger(tab.id))
+    .map(async (tab) => {
+      const identity = await readAccountIdentity(tab.id);
+      if (selectedTarget?.tabId === tab.id && identity && identity.id !== selectedTarget.accountId) {
+        await invalidateSelectedTarget("discord-account-changed");
+      }
+      return {
+        tabId: tab.id,
+        windowId: Number.isSafeInteger(tab.windowId) ? tab.windowId : null,
+        active: Boolean(tab.active),
+        visible: discordTabs.get(tab.id)?.visible ?? false,
+        accountId: identity?.id ?? null,
+        accountName: identity?.displayName ?? null,
+        selected: selectedTarget?.tabId === tab.id
+      };
+    }))
+    .then((items) => items.sort((a, b) => Number(b.active) - Number(a.active) || (a.windowId ?? 0) - (b.windowId ?? 0) || a.tabId - b.tabId));
+}
+
+async function setTarget(tabId, reason = "user-selected") {
   const tab = await extensionApi.tabs.get(tabId).catch(() => null);
   if (!tab || !Number.isSafeInteger(tab.id) || !isDiscordUrl(tab.url)) {
     return { ok: false, error: "The selected tab is not an open Discord Web tab." };
   }
+  const identity = await readAccountIdentity(tabId);
+  if (!identity) {
+    return { ok: false, error: "Could not read the signed-in Discord account. Reload Discord Web and try again." };
+  }
 
-  const label = typeof accountLabel === "string" ? accountLabel.trim().slice(0, 48) : "";
   const previousTarget = selectedTarget;
   if (previousTarget && previousTarget.tabId !== tabId) {
     const previousTab = await extensionApi.tabs.get(previousTarget.tabId).catch(() => null);
@@ -183,8 +255,7 @@ async function setTarget(tabId, accountLabel, reason = "user-selected") {
       } catch {}
     }
   }
-  selectedTarget = { tabId, accountLabel: label };
-  accountLabels.set(tabId, label);
+  selectedTarget = { tabId, accountId: identity.id, accountName: identity.displayName };
   await persistState();
   postToNativeHost(PresenceProtocol.targetSelectedMessage(selectedTarget, reason));
   return { ok: true, selectedTarget };
@@ -193,17 +264,14 @@ async function setTarget(tabId, accountLabel, reason = "user-selected") {
 async function selectFailoverTab(closedTabId) {
   const previous = selectedTarget;
   if (!previous || previous.tabId !== closedTabId) return;
-  const label = previous.accountLabel;
   selectedTarget = null;
 
-  if (label) {
-    const replacement = (await listDiscordTabs()).find((tab) =>
-      tab.tabId !== closedTabId && tab.accountLabel === label
-    );
-    if (replacement) {
-      await setTarget(replacement.tabId, label, "same-label-failover");
-      return;
-    }
+  const replacement = (await listDiscordTabs()).find((tab) =>
+    tab.tabId !== closedTabId && tab.accountId === previous.accountId
+  );
+  if (replacement) {
+    await setTarget(replacement.tabId, "same-account-failover");
+    return;
   }
 
   await persistState();
@@ -211,14 +279,13 @@ async function selectFailoverTab(closedTabId) {
     protocolVersion: PresenceProtocol.protocolVersion,
     type: "target-unavailable",
     previousTabId: closedTabId,
-    accountLabel: label,
-    reason: "no-open-tab-in-target-group"
+    accountId: previous.accountId,
+    reason: "no-open-tab-for-account"
   });
 }
 
 async function removeDiscordTab(tabId) {
   discordTabs.delete(tabId);
-  accountLabels.delete(tabId);
   await persistState();
   await selectFailoverTab(tabId);
 }
@@ -380,6 +447,19 @@ async function applyHostActivity(source) {
     return;
   }
 
+  if (activity) {
+    const identity = await readAccountIdentity(target.tabId);
+    if (!identity) {
+      postToNativeHost({ protocolVersion: PresenceProtocol.protocolVersion, type: "activity-result", success: false, tabId: target.tabId, reason: "discord-account-not-ready" });
+      return;
+    }
+    if (identity.id !== target.accountId) {
+      await invalidateSelectedTarget("discord-account-changed");
+      postToNativeHost({ protocolVersion: PresenceProtocol.protocolVersion, type: "activity-result", success: false, tabId: target.tabId, reason: "discord-account-changed" });
+      return;
+    }
+  }
+
   try {
     const result = await executeInDiscord(target.tabId, activity);
     postToNativeHost({
@@ -407,8 +487,7 @@ extensionApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sendResponse({
         nativeStatus,
         tabs: await listDiscordTabs(),
-        selectedTarget,
-        accountIdentity: "user-assigned-label"
+        selectedTarget
       });
     });
     return true;
@@ -416,7 +495,7 @@ extensionApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message?.type === "select-discord-tab") {
     restored.then(async () => {
-      sendResponse(await setTarget(message.tabId, message.accountLabel));
+      sendResponse(await setTarget(message.tabId));
     });
     return true;
   }
@@ -429,6 +508,12 @@ extensionApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return;
     }
     discordTabs.set(sender.tab.id, payload.tab);
+    if (selectedTarget?.tabId === sender.tab.id && ["loaded", "focus"].includes(message.phase)) {
+      const identity = await readAccountIdentity(sender.tab.id);
+      if (identity && identity.id !== selectedTarget.accountId) {
+        await invalidateSelectedTarget("discord-account-changed");
+      }
+    }
     await persistState();
     sendResponse({ ok: true, nativeStatus, delivered: postToNativeHost(payload) });
   });
@@ -439,9 +524,17 @@ extensionApi.tabs.onRemoved.addListener((tabId) => {
   restored.then(() => removeDiscordTab(tabId));
 });
 
-extensionApi.tabs.onUpdated.addListener((tabId, changeInfo) => {
+extensionApi.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (typeof changeInfo.url === "string" && !isDiscordUrl(changeInfo.url)) {
     restored.then(() => removeDiscordTab(tabId));
+  } else if (changeInfo.status === "complete" && isDiscordUrl(tab?.url)) {
+    restored.then(async () => {
+      if (selectedTarget?.tabId !== tabId) return;
+      const identity = await readAccountIdentity(tabId);
+      if (identity && identity.id !== selectedTarget.accountId) {
+        await invalidateSelectedTarget("discord-account-changed");
+      }
+    });
   }
 });
 

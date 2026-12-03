@@ -17,11 +17,9 @@ The extension does not read Discord session tokens, cookies, local storage, mess
 
 ## Target selection and failover
 
-The user chooses an open Discord Web tab and assigns an account label. The label is user-provided, not verified by Discord. Tabs assigned the same label are treated as belonging to the same account.
+The popup lists open Discord Web tabs with their signed-in account names. Account identity is read from the in-memory `UserStore.getCurrentUser()` object and uses its numeric Discord ID as the stable key. The display name is for presentation only; account matching always uses the numeric ID.
 
-If the selected tab closes or navigates away from discord.com, the extension selects another open tab with the same label. It never fails over to a tab with a different label. If there is no matching tab, the target becomes unavailable and activity updates stop.
-
-Leave the label empty when a single tab should be targeted without failover.
+If the selected tab closes or navigates away from discord.com, the extension selects another open tab with the same Discord account ID. It never fails over to a different account. Before publishing each activity, it re-reads the selected tab's current account ID; if the user signs out or switches accounts, publishing stops and the target is invalidated.
 
 ## Data flow
 
@@ -47,7 +45,7 @@ Initial targets are Chrome, Edge, Brave, Vivaldi, and Firefox. Opera is deferred
 
 ## Current boundaries
 
-Implemented here: browser packaging, tab selection, user-assigned account groups, same-label failover, Native Messaging client, activity validation, and the experimental Discord Web page adapter.
+Implemented here: browser packaging, tab selection, in-memory Discord account identity, same-account failover, Native Messaging client, activity validation, and the experimental Discord Web page adapter.
 
 Implemented in the companion desktop repository: Native Messaging host executable mode, host registration for detected browser profiles, authenticated loopback transport, and mutually exclusive Browser Mode routing. Remaining validation: real Discord Web login, visible activity rendering, asset rendering, tab failover across multiple browsers, app/extension restart, and Windows runtime testing.
 
@@ -65,3 +63,7 @@ The adapter must report an unavailable dispatcher rather than guessing when Disc
 - If the native host process itself exits, the extension reconnects using persistent browser alarms and bounded backoff. A successful handshake resets the backoff. This does not poll Discord tabs.
 - Chrome, Edge, Brave, Vivaldi, and Firefox host registration is implemented on Linux and Windows. macOS host registration is not implemented yet.
 - Firefox distributed as Snap or Flatpak may require Mozilla's WebExtensions XDG portal or Native Messaging proxy before the browser can launch a host outside its sandbox.
+
+## Account identity boundary
+
+The extension locates Discord's in-memory UserStore export and calls `getCurrentUser()`. It reads only `id`, `username`, and `globalName`/display name. The numeric ID is the stable comparison key; display names and usernames can change. This is an undocumented Discord Web interface and may require adapter updates. The implementation must fail closed if the store is missing and must never fall back to tokens, cookies, page local storage, or message inspection.

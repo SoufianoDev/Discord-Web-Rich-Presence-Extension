@@ -27,15 +27,20 @@
 
   function targetSelectedMessage(target, reason = "user-selected") {
     if (!target || !Number.isSafeInteger(target.tabId) || target.tabId < 0) return null;
-    const accountLabel = typeof target.accountLabel === "string"
-      ? target.accountLabel.trim().slice(0, 48)
+    const accountId = typeof target.accountId === "string" && /^\d{17,20}$/.test(target.accountId)
+      ? target.accountId
       : "";
-    const allowedReasons = new Set(["user-selected", "same-label-failover", "background-reconnected"]);
+    if (!accountId) return null;
+    const accountName = typeof target.accountName === "string"
+      ? target.accountName.trim().slice(0, 48)
+      : "";
+    const allowedReasons = new Set(["user-selected", "same-account-failover", "background-reconnected"]);
     return {
       protocolVersion,
       type: "target-selected",
       tabId: target.tabId,
-      accountLabel,
+      accountId,
+      accountName,
       reason: allowedReasons.has(reason) ? reason : "user-selected"
     };
   }

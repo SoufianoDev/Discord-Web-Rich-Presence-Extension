@@ -85,9 +85,9 @@ test("rejects malformed Application IDs and invalid payloads", () => {
 });
 
 
-test("restores a selected target with a validated, bounded account label", () => {
+test("sends a validated Discord account ID with a bounded display name", () => {
   const message = protocol.targetSelectedMessage(
-    { tabId: 42, accountLabel: `  ${"A".repeat(60)}  ` },
+    { tabId: 42, accountId: "123456789012345678", accountName: "  " + "A".repeat(60) + "  " },
     "background-reconnected"
   );
 
@@ -95,8 +95,10 @@ test("restores a selected target with a validated, bounded account label", () =>
     protocolVersion: 1,
     type: "target-selected",
     tabId: 42,
-    accountLabel: "A".repeat(48),
+    accountId: "123456789012345678",
+    accountName: "A".repeat(48),
     reason: "background-reconnected"
   });
-  assert.equal(protocol.targetSelectedMessage({ tabId: -1 }), null);
+  assert.equal(protocol.targetSelectedMessage({ tabId: 42, accountName: "No ID" }), null);
+  assert.equal(protocol.targetSelectedMessage({ tabId: -1, accountId: "123456789012345678" }), null);
 });

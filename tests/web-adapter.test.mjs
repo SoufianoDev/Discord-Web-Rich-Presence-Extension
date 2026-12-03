@@ -32,3 +32,21 @@ test("native host reconnect uses persistent browser alarms with bounded backoff"
   assert.match(source, /extensionApi\.alarms\.onAlarm\.addListener/);
   assert.match(source, /scheduleNativeReconnect\(\);/);
 });
+
+
+test("reads signed-in Discord account identity from the in-memory UserStore", () => {
+  assert.match(source, /candidate\.getCurrentUser/);
+  assert.match(source, /user\?\.id/);
+  assert.match(source, /user\?\.username/);
+  assert.match(source, /isDiscordUserId/);
+  assert.match(source, /identity\.id !== target\.accountId/);
+});
+
+test("does not read Discord tokens, cookies, or page local storage", () => {
+  assert.doesNotMatch(source, /window\.localStorage|document\.cookie|chrome\.cookies|browser\.cookies/);
+});
+
+test("uses actual Discord account IDs rather than manual labels for failover", () => {
+  assert.match(source, /tab\.accountId === previous\.accountId/);
+  assert.doesNotMatch(source, /accountLabels|accountLabel|same-label-failover/);
+});

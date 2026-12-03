@@ -26,7 +26,8 @@ Selected target:
   "protocolVersion": 1,
   "type": "target-selected",
   "tabId": 42,
-  "accountLabel": "Personal",
+  "accountId": "123456789012345678",
+  "accountName": "Discord User",
   "reason": "user-selected"
 }
 ```
@@ -115,4 +116,4 @@ Clear activity:
 
 ## Reconnection
 
-The native host repeatedly reads the current per-install config and attempts the authenticated loopback connection until the desktop app is available. It re-reads the config on every retry so app restarts can use a new port and token. If the host process exits, the extension schedules a persistent browser alarm with bounded backoff and re-announces the selected target after a successful reconnect.
+The `accountId` is the 17–20 digit Discord user ID read from the selected tab’s in-memory UserStore; `accountName` is display-only. The native host repeatedly reads the current per-install config and attempts the authenticated loopback connection until the desktop app is available. It re-reads the config on every retry so app restarts can use a new port and token. If the host process exits, the extension schedules a persistent browser alarm with bounded backoff and re-announces the selected target after a successful reconnect.

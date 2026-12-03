@@ -21,10 +21,9 @@
         <h2>Target Discord account</h2>
         <label for="tab-select">Discord Web tab</label>
         <select id="tab-select"></select>
-        <label for="account-label">Account label</label>
-        <input id="account-label" maxlength="48" placeholder="e.g. Personal">
+        <p id="account-name" class="account-name" aria-live="polite">Loading signed-in accounts…</p>
         <button id="select-target" type="button">Use this account</button>
-        <p class="hint">The label is assigned by you. Use the same label only for tabs signed into the same Discord account. Discord does not verify it.</p>
+        <p class="hint">The account name and ID are read from Discord Web in memory and sent only to the local desktop app. No token, cookie, or local storage is read.</p>
         <p id="target-status" class="target-status" aria-live="polite"></p>
       </section>
       <p class="notice" id="notice">The desktop Native Messaging host must be installed by Better Rich Presence.</p>
