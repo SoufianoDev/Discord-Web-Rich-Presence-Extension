@@ -11,24 +11,21 @@
     <main>
       <header>
         <span class="mark" aria-hidden="true">D</span>
-        <div>
-          <h1>Discord Web Rich Presence</h1>
-          <p>Browser connection</p>
-        </div>
+        <div><h1>Discord Web Rich Presence</h1><p>Browser connection</p></div>
       </header>
-      <section aria-live="polite">
-        <div class="status-row">
-          <span class="label">Desktop app</span>
-          <strong id="native-status">Checking…</strong>
-        </div>
-        <div class="status-row">
-          <span class="label">Discord Web tabs</span>
-          <strong id="tab-count">0</strong>
-        </div>
-        <div class="status-row">
-          <span class="label">Account detection</span>
-          <strong id="account-status">Not available</strong>
-        </div>
+      <section class="status" aria-live="polite">
+        <div class="status-row"><span class="label">Desktop app</span><strong id="native-status">Checking…</strong></div>
+        <div class="status-row"><span class="label">Discord Web tabs</span><strong id="tab-count">0</strong></div>
+      </section>
+      <section class="target">
+        <h2>Target Discord account</h2>
+        <label for="tab-select">Discord Web tab</label>
+        <select id="tab-select"></select>
+        <label for="account-label">Account label</label>
+        <input id="account-label" maxlength="48" placeholder="e.g. Personal">
+        <button id="select-target" type="button">Use this account</button>
+        <p class="hint">The label is assigned by you. Use the same label only for tabs signed into the same Discord account. Discord does not verify it.</p>
+        <p id="target-status" class="target-status" aria-live="polite"></p>
       </section>
       <p class="notice" id="notice">The desktop Native Messaging host must be installed by Better Rich Presence.</p>
     </main>

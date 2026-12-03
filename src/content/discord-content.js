@@ -11,20 +11,7 @@
   }
 
   reportTabState("loaded");
-
-  document.addEventListener("visibilitychange", () => {
-    reportTabState("visibilitychange");
-  });
-
-  window.addEventListener("focus", () => {
-    reportTabState("focus");
-  });
-
-  window.addEventListener("blur", () => {
-    reportTabState("blur");
-  });
-
-  window.addEventListener("pagehide", () => {
-    reportTabState("pagehide");
-  });
+  document.addEventListener("visibilitychange", () => reportTabState("visibilitychange"));
+  window.addEventListener("focus", () => reportTabState("focus"));
+  window.addEventListener("blur", () => reportTabState("blur"));
 })();

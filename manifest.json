@@ -2,41 +2,19 @@
   "manifest_version": 3,
   "name": "Discord Web Rich Presence",
   "version": "0.1.0",
-  "description": "Connect a selected Discord Web session to Better Rich Presence.",
-  "minimum_chrome_version": "121",
-  "permissions": [
-    "nativeMessaging",
-    "storage"
-  ],
-  "host_permissions": [
-    "https://discord.com/*"
-  ],
-  "background": {
-    "scripts": [
-      "src/shared/protocol.js",
-      "src/background/service-worker.js"
-    ],
-    "service_worker": "src/background/service-worker.js"
-  },
-  "content_scripts": [
-    {
-      "matches": [
-        "https://discord.com/*"
-      ],
-      "js": [
-        "src/content/discord-content.js"
-      ],
-      "run_at": "document_idle"
-    }
-  ],
+  "description": "Publish Better Rich Presence activity to a selected Discord Web session.",
+  "minimum_chrome_version": "111",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyH8FstMDTu0/6eG28azBoDnqH6cF7Ew9Jj9xAXU4A3EyhH5HJQu1+oga2m7Ei2EEFml+/te0v4j6jcVFu19Qlf8R46RIS4WZGFx9nYRIKdAycq3MH2KBE8uVH41abD3ZJ2+7av8C+szh25/S7wjzWhbalnDq/hb1B0/C5cYZy32eRqvocystr6W03XtyfyYWPRvpq5F7sIusp3azp6h9sKY6srAXeSVg/cyEF8ggd8y138KPnwGao0X3X3zeHqkxPSnEmVUeXmp9boJKKPTvVW8uop5lkzXFbzkZZeCuEp2wni2aY3nvUFVIWFPwaF4hLsH2rl2rPCs+LI0BohamqQIDAQAB",
+  "permissions": ["nativeMessaging", "storage", "tabs", "scripting"],
+  "host_permissions": ["https://discord.com/*"],
+  "background": {"service_worker": "src/background/service-worker.js"},
+  "content_scripts": [{
+    "matches": ["https://discord.com/*"],
+    "js": ["src/shared/protocol.js", "src/content/discord-content.js"],
+    "run_at": "document_idle"
+  }],
   "action": {
     "default_popup": "popup/index.html",
     "default_title": "Discord Web Rich Presence"
-  },
-  "browser_specific_settings": {
-    "gecko": {
-      "id": "discord-web-rich-presence@soufianodev",
-      "strict_min_version": "121.0"
-    }
   }
 }
