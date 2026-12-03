@@ -50,3 +50,9 @@ test("uses actual Discord account IDs rather than manual labels for failover", (
   assert.match(source, /tab\.accountId === previous\.accountId/);
   assert.doesNotMatch(source, /accountLabels|accountLabel|same-label-failover/);
 });
+
+
+test("clears activity whenever the selected Discord account can no longer be verified", () => {
+  assert.match(source, /await executeInDiscord\(target\.tabId, null\)/);
+  assert.match(source, /await invalidateSelectedTarget\("discord-account-changed"\)/);
+});

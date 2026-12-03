@@ -221,6 +221,7 @@ async function listDiscordTabs() {
     .map(async (tab) => {
       const identity = await readAccountIdentity(tab.id);
       if (selectedTarget?.tabId === tab.id && identity && identity.id !== selectedTarget.accountId) {
+        await executeInDiscord(tab.id, null).catch(() => {});
         await invalidateSelectedTarget("discord-account-changed");
       }
       return {
@@ -450,10 +451,12 @@ async function applyHostActivity(source) {
   if (activity) {
     const identity = await readAccountIdentity(target.tabId);
     if (!identity) {
+      await executeInDiscord(target.tabId, null).catch(() => {});
       postToNativeHost({ protocolVersion: PresenceProtocol.protocolVersion, type: "activity-result", success: false, tabId: target.tabId, reason: "discord-account-not-ready" });
       return;
     }
     if (identity.id !== target.accountId) {
+      await executeInDiscord(target.tabId, null).catch(() => {});
       await invalidateSelectedTarget("discord-account-changed");
       postToNativeHost({ protocolVersion: PresenceProtocol.protocolVersion, type: "activity-result", success: false, tabId: target.tabId, reason: "discord-account-changed" });
       return;
@@ -532,6 +535,7 @@ extensionApi.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
       if (selectedTarget?.tabId !== tabId) return;
       const identity = await readAccountIdentity(tabId);
       if (identity && identity.id !== selectedTarget.accountId) {
+        await executeInDiscord(tabId, null).catch(() => {});
         await invalidateSelectedTarget("discord-account-changed");
       }
     });

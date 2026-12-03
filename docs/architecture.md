@@ -67,3 +67,5 @@ The adapter must report an unavailable dispatcher rather than guessing when Disc
 ## Account identity boundary
 
 The extension locates Discord's in-memory UserStore export and calls `getCurrentUser()`. It reads only `id`, `username`, and `globalName`/display name. The numeric ID is the stable comparison key; display names and usernames can change. This is an undocumented Discord Web interface and may require adapter updates. The implementation must fail closed if the store is missing and must never fall back to tokens, cookies, page local storage, or message inspection.
+
+The selected target and its numeric account ID are retained in the browser extension's own storage (session storage when supported, with extension-local storage as a fallback). This is separate from Discord page storage. If the account ID cannot be re-verified or changes, the extension clears the currently published activity before invalidating or pausing the target.
