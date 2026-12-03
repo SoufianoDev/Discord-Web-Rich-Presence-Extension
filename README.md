@@ -12,10 +12,10 @@ The browser-side implementation includes:
 - Discord Web tab discovery and target selection.
 - User-assigned account grouping and same-label tab failover.
 - Native Messaging client with a versioned JSON protocol.
-- Experimental Discord Web activity dispatcher.
+- Experimental Discord Web activity dispatcher and Discord asset-ID resolution.
 - Validation for Application IDs, activity text, timestamps, and HTTPS assets.
 
-The matching Native Messaging host and Browser Mode routing still need to be implemented in the desktop repository. End-to-end Browser Mode is not available until both repositories are integrated.
+The desktop companion now includes the Native Messaging host, browser-profile registration, and mutually exclusive Browser Mode routing. The two repositories are wired together, but live end-to-end testing against Discord Web has not yet been completed.
 
 ## Compatibility
 
