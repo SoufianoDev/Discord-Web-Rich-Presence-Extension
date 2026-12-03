@@ -188,39 +188,126 @@ async function executeInDiscord(tabId, activity) {
   const results = await extensionApi.scripting.executeScript({
     target: { tabId },
     world: "MAIN",
-    func: (nextActivity) => {
+    func: async (nextActivity) => {
       try {
         const chunks = window.webpackChunkdiscord_app;
-        if (!Array.isArray(chunks)) return { ok: false, reason: "discord-webpack-not-ready" };
+        if (!Array.isArray(chunks)) {
+          return { ok: false, reason: "discord-webpack-not-ready" };
+        }
 
         let webpackRequire;
-        chunks.push([[Symbol("brp-module-probe")], {}, (require) => { webpackRequire = require; }]);
+        chunks.push([[Symbol("brp-module-probe")], {}, (require) => {
+          webpackRequire = require;
+        }]);
         chunks.pop();
-        if (!webpackRequire?.c) return { ok: false, reason: "discord-module-loader-not-found" };
+
+        if (!webpackRequire?.c) {
+          return { ok: false, reason: "discord-module-loader-not-found" };
+        }
 
         let dispatcher = null;
+        let assetUtils = null;
+
         for (const module of Object.values(webpackRequire.c)) {
           const exports = module?.exports;
-          if (!exports || typeof exports !== "object") continue;
-          for (const candidate of Object.values(exports)) {
-            if (candidate && typeof candidate.dispatch === "function" &&
-              typeof candidate.register === "function" && typeof candidate.wait === "function") {
+          if (!exports || (typeof exports !== "object" && typeof exports !== "function")) {
+            continue;
+          }
+
+          const candidates = [
+            exports,
+            exports.default,
+            ...Object.values(exports)
+          ];
+
+          for (const candidate of candidates) {
+            if (!candidate || (typeof candidate !== "object" && typeof candidate !== "function")) {
+              continue;
+            }
+
+            if (
+              !dispatcher &&
+              typeof candidate.dispatch === "function" &&
+              typeof candidate.subscribe === "function"
+            ) {
               dispatcher = candidate;
-              break;
+            }
+
+            if (!assetUtils) {
+              for (const [key, value] of Object.entries(candidate)) {
+                if (typeof value !== "function") continue;
+                if (key !== "fetchAssetIds") {
+                  let source = "";
+                  try {
+                    source = Function.prototype.toString.call(value);
+                  } catch {
+                    continue;
+                  }
+                  if (
+                    !source.includes('.startsWith("http:")') ||
+                    !source.includes(".dispatch({")
+                  ) {
+                    continue;
+                  }
+                }
+                assetUtils = { owner: candidate, method: key };
+                break;
+              }
+            }
+
+            if (dispatcher && assetUtils) break;
+          }
+
+          if (dispatcher && assetUtils) break;
+        }
+
+        if (!dispatcher) {
+          return { ok: false, reason: "discord-dispatcher-not-found" };
+        }
+
+        if (nextActivity?.assets && assetUtils) {
+          const fetchAssetIds = assetUtils.owner[assetUtils.method];
+          for (const key of ["large_image", "small_image"]) {
+            const image = nextActivity.assets[key];
+            if (typeof image !== "string" || !image) continue;
+
+            try {
+              const resolved = await fetchAssetIds.call(
+                assetUtils.owner,
+                nextActivity.application_id,
+                [image]
+              );
+              if (typeof resolved?.[0] === "string" && resolved[0]) {
+                nextActivity.assets[key] = resolved[0];
+              } else {
+                delete nextActivity.assets[key];
+              }
+            } catch {
+              delete nextActivity.assets[key];
             }
           }
-          if (dispatcher) break;
+        } else if (nextActivity?.assets) {
+          // Keep the text activity alive if Discord changes its asset utility.
+          delete nextActivity.assets.large_image;
+          delete nextActivity.assets.small_image;
         }
-        if (!dispatcher) return { ok: false, reason: "discord-dispatcher-not-found" };
 
-        dispatcher.dispatch({ type: "LOCAL_ACTIVITY_UPDATE", activity: nextActivity });
-        return { ok: true };
+        dispatcher.dispatch({
+          type: "LOCAL_ACTIVITY_UPDATE",
+          activity: nextActivity
+        });
+        return {
+          ok: true,
+          assetsResolved: Boolean(assetUtils),
+          warning: nextActivity?.assets && !assetUtils ? "discord-assets-module-not-found" : null
+        };
       } catch {
         return { ok: false, reason: "discord-dispatch-failed" };
       }
     },
     args: [activity]
   });
+
   return results?.[0]?.result ?? { ok: false, reason: "no-injection-result" };
 }
 
