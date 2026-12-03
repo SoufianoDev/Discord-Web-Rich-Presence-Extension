@@ -1,5 +1,9 @@
 /* global PresenceProtocol */
 const extensionApi = globalThis.browser ?? globalThis.chrome;
+
+if (!globalThis.PresenceProtocol) {
+  importScripts("../shared/protocol.js");
+}
 const nativeHostName = "com.soufianodev.better_rich_presence";
 const nativeRetryDelay = 5000;
 
