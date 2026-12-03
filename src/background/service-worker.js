@@ -348,7 +348,7 @@ async function applyHostActivity(source) {
       type: "activity-result",
       success: result.ok === true,
       tabId: target.tabId,
-      reason: result.reason ?? null
+      reason: result.reason ?? result.warning ?? null
     });
   } catch {
     postToNativeHost({
