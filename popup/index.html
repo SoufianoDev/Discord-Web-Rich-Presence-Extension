@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Discord Web Rich Presence</title>
+    <link rel="stylesheet" href="popup.css">
+    <script src="popup.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <span class="mark" aria-hidden="true">D</span>
+        <div>
+          <h1>Discord Web Rich Presence</h1>
+          <p>Browser connection</p>
+        </div>
+      </header>
+      <section aria-live="polite">
+        <div class="status-row">
+          <span class="label">Desktop app</span>
+          <strong id="native-status">Checking…</strong>
+        </div>
+        <div class="status-row">
+          <span class="label">Discord Web tabs</span>
+          <strong id="tab-count">0</strong>
+        </div>
+        <div class="status-row">
+          <span class="label">Account detection</span>
+          <strong id="account-status">Not available</strong>
+        </div>
+      </section>
+      <p class="notice" id="notice">The desktop Native Messaging host must be installed by Better Rich Presence.</p>
+    </main>
+  </body>
+</html>

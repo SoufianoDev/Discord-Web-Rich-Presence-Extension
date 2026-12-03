@@ -1,0 +1,42 @@
+{
+  "manifest_version": 3,
+  "name": "Discord Web Rich Presence",
+  "version": "0.1.0",
+  "description": "Connect a selected Discord Web session to Better Rich Presence.",
+  "minimum_chrome_version": "121",
+  "permissions": [
+    "nativeMessaging",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://discord.com/*"
+  ],
+  "background": {
+    "scripts": [
+      "src/shared/protocol.js",
+      "src/background/service-worker.js"
+    ],
+    "service_worker": "src/background/service-worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://discord.com/*"
+      ],
+      "js": [
+        "src/content/discord-content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup/index.html",
+    "default_title": "Discord Web Rich Presence"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "discord-web-rich-presence@soufianodev",
+      "strict_min_version": "121.0"
+    }
+  }
+}
