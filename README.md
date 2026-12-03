@@ -2,33 +2,40 @@
 
 A browser extension companion for [Better Rich Presence for Discord](https://github.com/SoufianoDev/Better-Rich-Presence-For-Discord).
 
-The extension connects a user-selected Discord Web session to the desktop app through browser Native Messaging. It is not a standalone Rich Presence client: the desktop app remains responsible for process detection, activity building, and Discord RPC.
+It receives activity updates from the desktop app through Native Messaging and publishes them to a user-selected Discord Web tab. The user chooses the target tab and assigns an account label; tabs with the same label are eligible for same-account failover.
 
-## Current status
+## Status
 
-This repository is being initialized. The first implementation milestone is the browser-side foundation:
+The browser-side implementation includes:
 
-- Detect Discord Web tabs without reading message content.
-- Track tab visibility and focus using browser lifecycle events.
-- Establish a versioned Native Messaging protocol with the desktop app.
-- Keep browser-specific packaging compatible with Chromium browsers and Firefox.
+- Chromium and Firefox Manifest V3 packaging.
+- Discord Web tab discovery and target selection.
+- User-assigned account grouping and same-label tab failover.
+- Native Messaging client with a versioned JSON protocol.
+- Experimental Discord Web activity dispatcher.
+- Validation for Application IDs, activity text, timestamps, and HTTPS assets.
 
-Account identification, account-targeted tab selection, failover, and end-to-end desktop integration are not considered complete until they are implemented and tested together.
+The matching Native Messaging host and Browser Mode routing still need to be implemented in the desktop repository. End-to-end Browser Mode is not available until both repositories are integrated.
 
-## Privacy boundaries
+## Compatibility
 
-The extension must never read or transmit Discord session tokens, cookies, local storage, message contents, or browsing history. It is limited to `https://discord.com/*`. It sends only the minimum tab lifecycle metadata required for the desktop integration. Account identity will only be accepted from a documented, user-visible source; if it cannot be determined reliably, the extension must report it as unavailable rather than guess.
+The Discord Web adapter uses undocumented internal Webpack and activity-dispatcher interfaces. Discord does not provide a public API for arbitrary browser extensions to publish Rich Presence. The adapter can break when Discord updates its web client.
+
+The extension does not read tokens, cookies, local storage, messages, or browsing history. Account labels are entered by the user and are not verified by Discord. Use the same label only for tabs signed into the same account.
 
 ## Development
 
 Requires Node.js 22 or newer.
 
 ```sh
+npm install
 npm test
 npm run check
+npm run package:chromium
+npm run package:firefox
 ```
 
-Load the repository as an unpacked extension in a Chromium-based browser or Firefox after checking the browser-specific notes in [docs/architecture.md](docs/architecture.md).
+Load `dist/chromium` as an unpacked extension in Chrome, Edge, Brave, or Vivaldi. Load `dist/firefox` as a temporary add-on in Firefox.
 
 ## Companion desktop app
 

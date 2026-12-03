@@ -8,6 +8,8 @@
   },
   "scripts": {
     "test": "node --test",
-    "check": "node scripts/check.mjs"
+    "check": "node scripts/check.mjs",
+    "package:chromium": "node scripts/package.mjs chromium",
+    "package:firefox": "node scripts/package.mjs firefox"
   }
 }

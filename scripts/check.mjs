@@ -2,38 +2,48 @@ import assert from "node:assert/strict";
 import { access, readFile } from "node:fs/promises";
 import vm from "node:vm";
 
-const manifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
+const chromiumManifest = JSON.parse(await readFile(new URL("../manifest.json", import.meta.url), "utf8"));
+const firefoxManifest = JSON.parse(await readFile(new URL("../manifests/firefox.json", import.meta.url), "utf8"));
 
-assert.equal(manifest.manifest_version, 3);
-assert.ok(manifest.permissions.includes("nativeMessaging"));
-assert.ok(manifest.permissions.includes("storage"));
-assert.deepEqual(manifest.host_permissions, ["https://discord.com/*"]);
-assert.equal(manifest.background.service_worker, "src/background/service-worker.js");
-assert.ok(manifest.background.scripts.includes("src/shared/protocol.js"));
-assert.ok(manifest.background.scripts.includes("src/background/service-worker.js"));
+assert.equal(chromiumManifest.manifest_version, 3);
+assert.equal(firefoxManifest.manifest_version, 3);
+assert.equal(chromiumManifest.background.service_worker, "src/background/service-worker.js");
+assert.ok(firefoxManifest.background.scripts.includes("src/shared/protocol.js"));
+assert.ok(firefoxManifest.background.scripts.includes("src/background/service-worker.js"));
+assert.deepEqual(chromiumManifest.host_permissions, ["https://discord.com/*"]);
+assert.deepEqual(firefoxManifest.host_permissions, ["https://discord.com/*"]);
 
-for (const path of [
-  manifest.background.service_worker,
-  ...manifest.background.scripts,
-  ...manifest.content_scripts.flatMap((entry) => entry.js),
-  manifest.action.default_popup
-]) {
-  await access(new URL(`../${path}`, import.meta.url));
+for (const manifest of [chromiumManifest, firefoxManifest]) {
+  for (const permission of ["nativeMessaging", "scripting", "storage", "tabs"]) {
+    assert.ok(manifest.permissions.includes(permission));
+  }
+  assert.ok(manifest.content_scripts.some((script) => script.matches.includes("https://discord.com/*")));
+}
+
+const forbiddenPermissions = new Set(["cookies", "history", "webRequest", "debugger", "webRequestBlocking"]);
+for (const manifest of [chromiumManifest, firefoxManifest]) {
+  for (const permission of manifest.permissions) {
+    assert.equal(forbiddenPermissions.has(permission), false, `Unexpected broad permission: ${permission}`);
+  }
 }
 
 for (const path of [
   "src/shared/protocol.js",
   "src/background/service-worker.js",
   "src/content/discord-content.js",
-  "popup/popup.js"
+  "popup/popup.js",
+  "scripts/package.mjs"
 ]) {
   const source = await readFile(new URL(`../${path}`, import.meta.url), "utf8");
   new vm.Script(source, { filename: path });
 }
 
-const forbiddenPermissions = new Set(["cookies", "history", "webRequest", "debugger", "webRequestBlocking"]);
-for (const permission of manifest.permissions) {
-  assert.equal(forbiddenPermissions.has(permission), false, `Unexpected broad permission: ${permission}`);
+for (const path of [
+  "src/background/service-worker.js",
+  ...chromiumManifest.content_scripts.flatMap((entry) => entry.js),
+  chromiumManifest.action.default_popup
+]) {
+  await access(new URL(`../${path}`, import.meta.url));
 }
 
-console.log("Manifest, permissions, source paths, and JavaScript syntax are valid.");
+console.log("Chromium and Firefox manifests, permissions, paths, and JavaScript syntax are valid.");

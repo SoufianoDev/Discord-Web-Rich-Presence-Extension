@@ -1,46 +1,53 @@
 # Extension architecture
 
+## Purpose
+
+This extension is the Discord Web publisher for Better Rich Presence. It receives activity updates from the desktop app through Native Messaging and publishes them to a user-selected Discord Web tab.
+
+Discord Web does not expose an official public API for an arbitrary browser extension to set Rich Presence. The page adapter therefore uses Discord Web's internal Webpack module loader and local activity dispatcher, following the general approach used by the open-source arRPC project. This is an unsupported integration point and can break when Discord changes its web client.
+
 ## Responsibility split
 
-The extension is a browser-side companion, not a second Rich Presence implementation.
+- The desktop app detects the active application and builds the Rich Presence payload.
+- The browser extension lets the user select the specific Discord Web tab/session that should receive updates.
+- The Native Messaging host transports validated messages between the extension and the running app.
+- The page adapter injects only a Rich Presence activity object into the selected Discord Web tab.
 
-- The content script observes only the Discord Web document lifecycle.
-- The background context validates sender origin, tracks Discord tab lifecycle, and owns the Native Messaging connection.
-- The native host is installed and managed by the desktop app. It forwards validated browser-session events to the running app through a local IPC channel.
-- The desktop app remains the only component that builds Discord activity and owns the Discord RPC connection.
+The extension does not read Discord session tokens, cookies, local storage, message contents, channel contents, or browsing history.
 
-## Browser compatibility
+## Target selection and failover
 
-The extension uses Manifest V3. The manifest declares both `background.service_worker` and `background.scripts` for browsers with different MV3 background implementations. Chromium uses the service worker; Firefox uses background event scripts. Keep the background implementation event-driven and do not depend on a continuously running timer.
+The user chooses an open Discord Web tab and assigns an account label. The label is user-provided, not verified by Discord. Tabs assigned the same label are treated as belonging to the same account.
 
-Initial targets are Chrome, Edge, Brave, Vivaldi, and Firefox. Opera can be added after compatibility testing. Browser availability in the desktop app must be detected separately from extension installation.
+If the selected tab closes or navigates away from discord.com, the extension selects another open tab with the same label. It never fails over to a tab with a different label. If there is no matching tab, the target becomes unavailable and activity updates stop.
+
+Leave the label empty when a single tab should be targeted without failover.
 
 ## Data flow
 
 ```text
-Discord Web tab
-  └─ content script: visibility/focus events only
-       └─ runtime message
-            └─ background: validates discord.com sender + tab metadata
-                 └─ Native Messaging
-                      └─ desktop native host
-                           └─ authenticated local IPC
-                                └─ Better Rich Presence desktop app
-                                     └─ Discord Desktop RPC
+Desktop app
+  └─ Native Messaging host
+       └─ Extension background
+            └─ selected Discord Web tab
+                 └─ MAIN-world page adapter
+                      └─ Discord Web local activity dispatcher
 ```
 
-The native host is a small transport endpoint, not a second user-facing application. It must reject messages from unknown extension origins and validate every protocol field.
+The background validates the Native Messaging message, target tab, Application ID, strings, timestamp, and HTTPS asset URLs before injection.
 
-## Account identity and tab selection
+## Browser packaging
 
-The initial browser foundation intentionally does not claim to identify a Discord account. Reading Discord's private runtime state, session token, cookies, local storage, messages, or undocumented API responses is out of scope.
+- Chromium browsers use the root Manifest V3 service-worker manifest.
+- Firefox uses `manifests/firefox.json` with MV3 background event scripts.
+- The extension source is shared. Browser packaging selects the appropriate manifest.
 
-Before account-targeted selection and failover can ship, the project must establish a stable, privacy-safe account identity source visible in the normal Discord Web UI. Display names alone are not unique identifiers. If reliable identity is unavailable, the desktop app must show that state and must not merge tabs or switch accounts based on guesses.
+Initial targets are Chrome, Edge, Brave, Vivaldi, and Firefox. Opera is deferred until compatibility testing.
 
-Once identity is available, the desktop app should own the single authoritative tab per selected account. Tab close/focus events are inputs to that policy; they must not independently create duplicate activity publishers.
+## Current boundaries
 
-## Current implementation boundary
+Implemented here: browser packaging, tab selection, user-assigned account groups, same-label failover, Native Messaging client, activity validation, and the experimental Discord Web page adapter.
 
-Implemented in this repository: the Manifest V3 foundation, Discord-origin lifecycle reporting, Native Messaging connection attempt, a versioned transport envelope, and protocol tests.
+Still required in the companion desktop repository: Native Messaging host executable mode, host registration for supported browsers, the local authenticated app/host transport, Browser Mode routing, and end-to-end integration tests.
 
-Not implemented yet: native host registration, desktop IPC forwarding, verified account identity, user-facing tab/account selection, same-account failover, browser-store installation flow, and end-to-end testing.
+The adapter must report an unavailable dispatcher rather than guessing when Discord Web changes its internal modules. Never add fallback code that reads authentication tokens or private storage.

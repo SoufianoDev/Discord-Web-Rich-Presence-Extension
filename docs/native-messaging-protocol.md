@@ -1,14 +1,10 @@
 # Native Messaging protocol
 
-The protocol is JSON-based and versioned. Browser Native Messaging handles the message framing; the native host reads a 32-bit message length followed by the UTF-8 JSON payload from stdin and writes the same framing to stdout.
+The extension uses the browser's Native Messaging transport. The browser frames messages with a 32-bit length prefix; the native host reads and writes UTF-8 JSON payloads.
 
-## Host registration
-
-The desktop app registers the host name:
+The host name is:
 
 `com.soufianodev.better_rich_presence`
-
-The host manifest must allow only the published extension ID(s). Do not use wildcard origins. Chromium uses `allowed_origins`; Firefox uses `allowed_extensions` and a browser-specific manifest location.
 
 ## Extension to host
 
@@ -22,7 +18,19 @@ Handshake:
 }
 ```
 
-Tab state:
+Selected target:
+
+```json
+{
+  "protocolVersion": 1,
+  "type": "target-selected",
+  "tabId": 42,
+  "accountLabel": "Personal",
+  "reason": "user-selected"
+}
+```
+
+Tab lifecycle:
 
 ```json
 {
@@ -34,22 +42,21 @@ Tab state:
     "visible": true,
     "focused": true,
     "phase": "focus"
-  },
-  "account": null
+  }
 }
 ```
 
-Tab closed:
+Activity result:
 
 ```json
 {
   "protocolVersion": 1,
-  "type": "tab-closed",
-  "tabId": 42
+  "type": "activity-result",
+  "success": true,
+  "tabId": 42,
+  "reason": null
 }
 ```
-
-The `account` field is explicitly null until a verified identity source is implemented. Do not infer account identity from the tab title or URL.
 
 ## Host to extension
 
@@ -63,8 +70,44 @@ Ready response:
 }
 ```
 
-A host must reject unsupported protocol versions, oversized payloads, unknown message types, invalid tab identifiers, and malformed values. It must not write diagnostic logs to stdout because stdout is reserved for framed protocol messages; diagnostics belong on stderr or the desktop app's logger.
+Set activity:
 
-## Compatibility
+```json
+{
+  "protocolVersion": 1,
+  "type": "set-activity",
+  "activity": {
+    "application_id": "123456789012345678",
+    "name": "Better Rich Presence",
+    "details": "Visual Studio Code · project",
+    "state": "Editing main.rs (Rust)",
+    "assets": {
+      "large_image": "https://cdn.example.com/vscode.png",
+      "large_text": "Visual Studio Code",
+      "small_image": "https://cdn.example.com/rust.png",
+      "small_text": "Rust"
+    },
+    "timestamps": {
+      "start": 1700000000
+    }
+  }
+}
+```
 
-Version changes must be additive where possible. A breaking payload change requires a protocol version increment and coordinated desktop/extension support.
+Clear activity:
+
+```json
+{
+  "protocolVersion": 1,
+  "type": "clear-activity"
+}
+```
+
+## Validation
+
+- Reject unsupported protocol versions and unknown message types.
+- Application IDs must contain 17–20 decimal digits.
+- Activity images must use HTTPS URLs.
+- Activity strings are length-limited before dispatch.
+- The native host must allow only the published extension ID(s).
+- The native host must not write logs to stdout; stdout is reserved for framed messages.

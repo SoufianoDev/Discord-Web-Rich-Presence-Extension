@@ -1,6 +1,6 @@
 # Privacy contract
 
-The extension is restricted to Discord Web on `https://discord.com/*`.
+The extension is restricted to `https://discord.com/*`.
 
 It must not access or transmit:
 
@@ -10,8 +10,8 @@ It must not access or transmit:
 - Browsing history or unrelated tab URLs.
 - Credentials, payment details, or other page form contents.
 
-The current content script reports only whether the Discord tab is visible and focused, plus a lifecycle phase. The background uses the browser-provided sender tab ID and window ID. It does not read the tab title or full URL into the payload.
+The content script reports only whether the Discord tab is visible and focused, plus a lifecycle phase. The background uses the browser-provided tab and window IDs. It does not forward tab titles or full URLs.
 
-Account identity is currently unavailable. Do not present an unverified display name as a verified account, and do not claim account-aware failover until stable identity correlation and tests exist.
+The account label in the popup is entered by the user. It is only a local grouping hint for tab failover, not an identity verified by Discord. Use the same label only for tabs signed into the same Discord account.
 
-The native host must accept only the exact extension origin(s) registered by the desktop installer and must validate all incoming messages. Local IPC between the host and desktop app must be user-scoped and protected against other local processes where the platform permits.
+The page adapter locates Discord Web's internal activity dispatcher and sends an activity object. It does not inspect authentication state or access private account data. This relies on undocumented Discord Web internals and may stop working after a web-client update.
