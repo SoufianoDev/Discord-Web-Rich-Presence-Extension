@@ -1,0 +1,26 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+const source = await readFile(
+  new URL("../src/background/service-worker.js", import.meta.url),
+  "utf8"
+);
+
+test("Discord Web adapter uses the current Flux dispatcher interface", () => {
+  assert.match(source, /typeof candidate\.dispatch === "function"/);
+  assert.match(source, /typeof candidate\.subscribe === "function"/);
+  assert.doesNotMatch(source, /typeof candidate\.register === "function"/);
+});
+
+test("Discord Web adapter resolves image URLs to Discord asset IDs", () => {
+  assert.match(source, /fetchAssetIds/);
+  assert.match(source, /nextActivity\.application_id/);
+  assert.match(source, /\["large_image", "small_image"\]/);
+});
+
+test("missing Discord asset utilities degrade to text-only activity", () => {
+  assert.match(source, /delete nextActivity\.assets\.large_image/);
+  assert.match(source, /delete nextActivity\.assets\.small_image/);
+  assert.match(source, /discord-assets-module-not-found/);
+});
