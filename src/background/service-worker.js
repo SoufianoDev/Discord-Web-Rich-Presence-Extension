@@ -16,7 +16,7 @@ const discordTabs = new Map();
 const accountLabels = new Map();
 
 const restored = storageArea.get(["trackedDiscordTabs", "accountLabels", "selectedTarget"])
-  .then(({ trackedDiscordTabs = [], accountLabels: savedLabels = [], selectedTarget: savedTarget = null }) => {
+  .then(async ({ trackedDiscordTabs = [], accountLabels: savedLabels = [], selectedTarget: savedTarget = null }) => {
     for (const [tabId, state] of trackedDiscordTabs) {
       if (Number.isSafeInteger(tabId) && state && typeof state.visible === "boolean") discordTabs.set(tabId, state);
     }
@@ -24,8 +24,20 @@ const restored = storageArea.get(["trackedDiscordTabs", "accountLabels", "select
       if (Number.isSafeInteger(tabId) && typeof label === "string") accountLabels.set(tabId, label);
     }
     if (savedTarget && Number.isSafeInteger(savedTarget.tabId)) selectedTarget = savedTarget;
+
+    const tabs = await extensionApi.tabs.query({ url: "https://discord.com/*" });
+    const openIds = new Set(tabs.map((tab) => tab.id));
+    for (const tabId of discordTabs.keys()) {
+      if (!openIds.has(tabId)) {
+        discordTabs.delete(tabId);
+        accountLabels.delete(tabId);
+      }
+    }
+    if (selectedTarget && !openIds.has(selectedTarget.tabId)) selectedTarget = null;
+    await persistState();
+    return tabs.length > 0;
   })
-  .catch(() => {});
+  .catch(() => false);
 
 async function persistState() {
   try {
@@ -87,15 +99,7 @@ function connectNativeHost() {
       client: "discord-web-rich-presence-extension",
       browser: detectBrowserName()
     });
-    if (selectedTarget && Number.isSafeInteger(selectedTarget.tabId)) {
-      nativePort.postMessage({
-        protocolVersion: PresenceProtocol.protocolVersion,
-        type: "target-selected",
-        tabId: selectedTarget.tabId,
-        accountLabel: selectedTarget.accountLabel ?? "",
-        reason: "background-reconnected"
-      });
-    }
+    restored.then(() => announceSelectedTarget("background-reconnected"));
     return true;
   } catch {
     nativePort = null;
@@ -114,6 +118,11 @@ function postToNativeHost(message) {
     nativeStatus = "unavailable";
     return false;
   }
+}
+
+function announceSelectedTarget(reason) {
+  const message = PresenceProtocol.targetSelectedMessage(selectedTarget, reason);
+  return message ? postToNativeHost(message) : false;
 }
 
 async function listDiscordTabs() {
@@ -138,16 +147,19 @@ async function setTarget(tabId, accountLabel, reason = "user-selected") {
   }
 
   const label = typeof accountLabel === "string" ? accountLabel.trim().slice(0, 48) : "";
+  const previousTarget = selectedTarget;
+  if (previousTarget && previousTarget.tabId !== tabId) {
+    const previousTab = await extensionApi.tabs.get(previousTarget.tabId).catch(() => null);
+    if (previousTab && isDiscordUrl(previousTab.url)) {
+      try {
+        await executeInDiscord(previousTarget.tabId, null);
+      } catch {}
+    }
+  }
   selectedTarget = { tabId, accountLabel: label };
   accountLabels.set(tabId, label);
   await persistState();
-  postToNativeHost({
-    protocolVersion: PresenceProtocol.protocolVersion,
-    type: "target-selected",
-    tabId,
-    accountLabel: label,
-    reason
-  });
+  postToNativeHost(PresenceProtocol.targetSelectedMessage(selectedTarget, reason));
   return { ok: true, selectedTarget };
 }
 
@@ -406,16 +418,6 @@ extensionApi.tabs.onUpdated.addListener((tabId, changeInfo) => {
   }
 });
 
-restored.then(async () => {
-  const tabs = await extensionApi.tabs.query({ url: "https://discord.com/*" });
-  const openIds = new Set(tabs.map((tab) => tab.id));
-  for (const tabId of discordTabs.keys()) {
-    if (!openIds.has(tabId)) {
-      discordTabs.delete(tabId);
-      accountLabels.delete(tabId);
-    }
-  }
-  if (selectedTarget && !openIds.has(selectedTarget.tabId)) selectedTarget = null;
-  await persistState();
-  if (tabs.length) connectNativeHost();
+restored.then((hasDiscordTabs) => {
+  if (hasDiscordTabs) connectNativeHost();
 });

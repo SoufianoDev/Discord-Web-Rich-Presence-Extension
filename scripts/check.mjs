@@ -52,3 +52,17 @@ for (const path of [
 }
 
 console.log("Chromium and Firefox manifests, permissions, paths, and JavaScript syntax are valid.");
+
+for (const target of ["chromium", "firefox"]) {
+  const packaged = spawnSync(process.execPath, ["scripts/package.mjs", target], {
+    cwd: new URL("..", import.meta.url)
+  });
+  assert.equal(packaged.status, 0, packaged.stderr.toString());
+  const manifest = JSON.parse(await readFile(new URL(`../dist/${target}/manifest.json`, import.meta.url), "utf8"));
+  assert.equal(manifest.manifest_version, 3);
+  for (const path of ["src/background/service-worker.js", "src/shared/protocol.js", "popup/index.html"]) {
+    await access(new URL(`../dist/${target}/${path}`, import.meta.url));
+  }
+}
+
+console.log("Chromium and Firefox packaged outputs are complete.");

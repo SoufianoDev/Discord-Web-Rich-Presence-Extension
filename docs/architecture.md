@@ -52,3 +52,9 @@ Implemented here: browser packaging, tab selection, user-assigned account groups
 Implemented in the companion desktop repository: Native Messaging host executable mode, host registration for detected browser profiles, authenticated loopback transport, and mutually exclusive Browser Mode routing. Remaining validation: real Discord Web login, visible activity rendering, asset rendering, tab failover across multiple browsers, app/extension restart, and Windows runtime testing.
 
 The adapter must report an unavailable dispatcher rather than guessing when Discord Web changes its internal modules. Never add fallback code that reads authentication tokens or private storage.
+
+## Lifecycle guarantees
+
+- The background worker restores saved tab metadata, checks that the selected tab is still an open Discord Web tab, and only then reconnects to the desktop host.
+- Every newly opened Native Messaging connection re-announces the restored target after storage restoration completes. This prevents the startup race where the host connects before the selected tab has been restored.
+- Changing the selected tab clears the old tab activity before the new target is announced. Switching to another browser target clears the previous browser target at the desktop bridge.

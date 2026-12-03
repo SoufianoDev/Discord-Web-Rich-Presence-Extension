@@ -15,7 +15,7 @@ The browser-side implementation includes:
 - Experimental Discord Web activity dispatcher and Discord asset-ID resolution.
 - Validation for Application IDs, activity text, timestamps, and HTTPS assets.
 
-The desktop companion now includes the Native Messaging host, browser-profile registration, and mutually exclusive Browser Mode routing. The two repositories are wired together, but live end-to-end testing against Discord Web has not yet been completed.
+The desktop companion now includes the Native Messaging host, browser-profile registration, and mutually exclusive Browser Mode routing. The two repositories are wired together and CI-tested. Live end-to-end testing against an authenticated Discord Web session has not yet been completed; treat the adapter as experimental.
 
 ## Compatibility
 

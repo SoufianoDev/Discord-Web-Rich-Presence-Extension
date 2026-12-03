@@ -83,3 +83,20 @@ test("rejects malformed Application IDs and invalid payloads", () => {
     details: 5
   }).details, "");
 });
+
+
+test("restores a selected target with a validated, bounded account label", () => {
+  const message = protocol.targetSelectedMessage(
+    { tabId: 42, accountLabel: `  ${"A".repeat(60)}  ` },
+    "background-reconnected"
+  );
+
+  assert.deepEqual(JSON.parse(JSON.stringify(message)), {
+    protocolVersion: 1,
+    type: "target-selected",
+    tabId: 42,
+    accountLabel: "A".repeat(48),
+    reason: "background-reconnected"
+  });
+  assert.equal(protocol.targetSelectedMessage({ tabId: -1 }), null);
+});

@@ -25,6 +25,21 @@
     };
   }
 
+  function targetSelectedMessage(target, reason = "user-selected") {
+    if (!target || !Number.isSafeInteger(target.tabId) || target.tabId < 0) return null;
+    const accountLabel = typeof target.accountLabel === "string"
+      ? target.accountLabel.trim().slice(0, 48)
+      : "";
+    const allowedReasons = new Set(["user-selected", "same-label-failover", "background-reconnected"]);
+    return {
+      protocolVersion,
+      type: "target-selected",
+      tabId: target.tabId,
+      accountLabel,
+      reason: allowedReasons.has(reason) ? reason : "user-selected"
+    };
+  }
+
   function normalizeActivity(source) {
     if (!source || typeof source !== "object") return null;
     const applicationId = String(source.application_id ?? "");
@@ -71,6 +86,7 @@
     protocolVersion,
     validateContentMessage,
     toNativeTabState,
+    targetSelectedMessage,
     normalizeActivity
   });
 })(globalThis);
