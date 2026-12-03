@@ -77,6 +77,15 @@ function connectNativeHost() {
       type: "hello",
       client: "discord-web-rich-presence-extension"
     });
+    if (selectedTarget && Number.isSafeInteger(selectedTarget.tabId)) {
+      nativePort.postMessage({
+        protocolVersion: PresenceProtocol.protocolVersion,
+        type: "target-selected",
+        tabId: selectedTarget.tabId,
+        accountLabel: selectedTarget.accountLabel ?? "",
+        reason: "background-reconnected"
+      });
+    }
     return true;
   } catch {
     nativePort = null;
