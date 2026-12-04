@@ -224,16 +224,38 @@ function postCommandResult(requestId, ok, error = null) {
 
 async function announceSelectedTarget(reason) {
   if (!selectedTarget) return false;
-  const tab = await extensionApi.tabs.get(selectedTarget.tabId).catch(() => null);
+  const target = selectedTarget;
+  const tab = await extensionApi.tabs.get(target.tabId).catch(() => null);
   if (!tab || !isDiscordUrl(tab.url)) {
     await invalidateSelectedTarget("tab-closed");
     return false;
   }
-  if (typeof tab.title === "string" && tab.title) {
-    selectedTarget.tabTitle = tab.title.slice(0, 128);
-    await persistState();
+
+  // A restored target is only a hint. Re-read Discord Web's current in-memory
+  // identity before reconnecting or announcing it to the desktop publisher.
+  const { identity, error } = await readAccountIdentityResult(target.tabId);
+  if (
+    !selectedTarget ||
+    selectedTarget.tabId !== target.tabId ||
+    selectedTarget.accountId !== target.accountId
+  ) {
+    return false;
   }
-  const message = PresenceProtocol.targetSelectedMessage(selectedTarget, reason);
+  if (!identity) {
+    await invalidateSelectedTarget(error || "account-identity-unavailable");
+    return false;
+  }
+  if (identity.id !== target.accountId) {
+    await invalidateSelectedTarget("discord-account-changed");
+    return false;
+  }
+
+  target.accountName = identity.displayName;
+  target.username = identity.username;
+  target.avatarHash = identity.avatarHash;
+  target.tabTitle = (tab.title || target.tabTitle || "").slice(0, 128);
+  await persistState();
+  const message = PresenceProtocol.targetSelectedMessage(target, reason);
   return message ? postToNativeHost(message) : false;
 }
 
