@@ -250,6 +250,7 @@ async function announceSelectedTarget(reason) {
   target.accountName = identity.displayName;
   target.username = identity.username;
   target.avatarHash = identity.avatarHash;
+  target.discriminator = identity.discriminator;
   target.tabTitle = (tab.title || target.tabTitle || "").slice(0, 128);
   await persistState();
   const message = PresenceProtocol.targetSelectedMessage(target, reason);
@@ -293,6 +294,7 @@ async function refreshSelectedTarget(requestId) {
   target.accountName = identity.displayName;
   target.username = identity.username;
   target.avatarHash = identity.avatarHash;
+  target.discriminator = identity.discriminator;
   target.tabTitle = (tab.title || target.tabTitle || "").slice(0, 128);
   await persistState();
   if (selectedTarget !== target) {
@@ -386,12 +388,14 @@ async function readAccountIdentityResult(tabId) {
                     if (!validId || !username) continue;
                     const globalName = typeof user.globalName === "string" ? user.globalName.trim() : "";
                     const avatarHash = typeof user.avatar === "string" ? user.avatar : "";
+                    const discriminator = typeof user.discriminator === "string" ? user.discriminator : "";
                     return {
                       identity: {
                         id,
                         username: username.slice(0, 48),
                         displayName: (globalName || username).slice(0, 48),
-                        avatarHash: avatarHash.slice(0, 64)
+                        avatarHash: avatarHash.slice(0, 64),
+                        discriminator: discriminator.slice(0, 4)
                       },
                       error: null
                     };
@@ -473,6 +477,7 @@ async function setTarget(tabId, reason = "user-selected") {
     accountName: identity.displayName,
     username: identity.username,
     avatarHash: identity.avatarHash,
+    discriminator: identity.discriminator,
     tabTitle: typeof tab.title === "string" ? tab.title.slice(0, 128) : ""
   };
   selectedTarget = target;
@@ -559,6 +564,7 @@ extensionApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
             target.accountName = identity.displayName;
             target.username = identity.username;
             target.avatarHash = identity.avatarHash;
+            target.discriminator = identity.discriminator;
           }
         }
       }
