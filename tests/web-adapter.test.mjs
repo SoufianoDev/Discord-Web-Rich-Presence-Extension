@@ -87,7 +87,7 @@ test("sends the selected account avatar and tab title", () => {
   assert.match(source, /targetSelectedMessage/);
   assert.match(source, /avatarUrl/);
   assert.match(source, /tabTitle/);
-  assert.match(source, /title: selectedTarget\.tabTitle/);
+  assert.match(source, /title: target\.tabTitle/);
   assert.match(source, /type: "tab-state"/);
 });
 
