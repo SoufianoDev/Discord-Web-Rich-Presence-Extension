@@ -19,7 +19,7 @@
     }
     const isLegacyDiscriminator =
       typeof discriminator === "string" &&
-      /^\\d{1,4}$/.test(discriminator) &&
+      /^\d{1,4}$/.test(discriminator) &&
       discriminator !== "0";
     const index = isLegacyDiscriminator
       ? Number(discriminator) % 5
