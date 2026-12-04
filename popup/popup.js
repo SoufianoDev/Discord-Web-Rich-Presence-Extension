@@ -39,6 +39,7 @@ async function refreshStatus() {
         option.textContent = `${account} · tab ${tab.tabId} · window ${tab.windowId ?? "?"}${active}`;
         option.disabled = !tab.accountId;
         option.selected = tab.selected;
+        option.title = tab.accountError ?? "";
         tabSelect.append(option);
       }
     }
@@ -53,7 +54,7 @@ async function refreshStatus() {
     updateSelectButton();
 
     notice.textContent = status.nativeStatus === "connected"
-      ? "Connected to Better Rich Presence."
+      ? "Connected to Better Rich Presence. Select the signed-in Discord Web account below."
       : "The desktop Native Messaging host is not connected.";
   } catch {
     nativeStatus.textContent = "Unavailable";
@@ -64,6 +65,11 @@ async function refreshStatus() {
 function updateSelectButton() {
   const selectedTab = currentTabs.find((tab) => tab.tabId === Number(tabSelect.value));
   selectButton.disabled = !selectedTab?.accountId;
+  if (selectedTab?.accountId) {
+    if (targetStatus.dataset.error === "true") showTargetStatus("No target selected.");
+  } else if (selectedTab?.accountError) {
+    showTargetStatus(selectedTab.accountError, true);
+  }
 }
 
 tabSelect.addEventListener("change", updateSelectButton);
