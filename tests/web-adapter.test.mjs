@@ -56,7 +56,7 @@ test("revalidates the saved Discord account before announcing it after reconnect
   assert.ok(announce.includes("readAccountIdentityResult(target.tabId)"));
   assert.ok(announce.includes("identity.id !== target.accountId"));
   assert.ok(announce.includes('invalidateSelectedTarget("discord-account-changed")'));
-  assert.ok(announce.includes("selectedTarget.accountId !== target.accountId"));
+  assert.ok(announce.includes("selectedTarget !== target"));
 });
 
 test("sends the selected account avatar and tab title", () => {
