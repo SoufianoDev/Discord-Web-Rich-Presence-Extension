@@ -12,12 +12,18 @@
       : "";
   }
 
-  function avatarUrl(accountId, avatarHash) {
+  function avatarUrl(accountId, avatarHash, discriminator = "") {
     if (!isDiscordUserId(accountId)) return "";
     if (typeof avatarHash === "string" && /^[A-Za-z0-9_]{1,64}$/.test(avatarHash)) {
       return `https://cdn.discordapp.com/avatars/${accountId}/${avatarHash}.png?size=128`;
     }
-    const index = Number(accountId.slice(-1)) % 5;
+    const isLegacyDiscriminator =
+      typeof discriminator === "string" &&
+      /^\\d{1,4}$/.test(discriminator) &&
+      discriminator !== "0";
+    const index = isLegacyDiscriminator
+      ? Number(discriminator) % 5
+      : Number((BigInt(accountId) >> 22n) % 6n);
     return `https://cdn.discordapp.com/embed/avatars/${index}.png`;
   }
 
@@ -60,7 +66,7 @@
       accountId,
       accountName: accountName || username,
       username,
-      avatarUrl: avatarUrl(accountId, target.avatarHash),
+      avatarUrl: avatarUrl(accountId, target.avatarHash, target.discriminator),
       tabTitle: safeText(target.tabTitle, 128),
       reason: allowedReasons.has(reason) ? reason : "user-selected"
     };
