@@ -7,10 +7,18 @@ const source = await readFile(
   "utf8"
 );
 
-test("Discord Web adapter uses the current Flux dispatcher interface", () => {
-  assert.match(source, /typeof candidate\.dispatch === "function"/);
-  assert.match(source, /typeof candidate\.subscribe === "function"/);
-  assert.doesNotMatch(source, /typeof candidate\.register === "function"/);
+test("Discord Web adapter uses the real Flux dispatcher reached through a store", () => {
+  assert.match(source, /candidate\._dispatcher/);
+  assert.match(source, /typeof candidateDispatcher\.dispatch === "function"/);
+  assert.match(source, /typeof candidateDispatcher\.subscribe === "function"/);
+  assert.match(source, /typeof candidate\.register === "function"/);
+});
+
+test("Discord Web adapter keeps every runtime and selects the application runtime", () => {
+  assert.match(source, /runtimes\.push\(require\)/);
+  assert.match(source, /Object\.keys\(runtime\.c\)\.length/);
+  assert.match(source, /bestSize/);
+  assert.match(source, /size > bestSize/);
 });
 
 test("Discord Web adapter resolves image URLs to Discord asset IDs", () => {
@@ -25,6 +33,11 @@ test("missing Discord asset utilities degrade to text-only activity", () => {
   assert.match(source, /discord-assets-module-not-found/);
 });
 
+test("local activity updates carry a stable socket identity", () => {
+  assert.match(source, /type: "LOCAL_ACTIVITY_UPDATE"/);
+  assert.match(source, /socketId: "better-rich-presence"/);
+  assert.match(source, /pid: 0/);
+});
 
 test("native host reconnect uses persistent browser alarms with bounded backoff", () => {
   assert.match(source, /function scheduleNativeReconnect\(\)/);
@@ -33,13 +46,20 @@ test("native host reconnect uses persistent browser alarms with bounded backoff"
   assert.match(source, /scheduleNativeReconnect\(\);/);
 });
 
-
 test("reads signed-in Discord account identity from the in-memory UserStore", () => {
   assert.match(source, /candidate\.getCurrentUser/);
   assert.match(source, /user\?\.id/);
   assert.match(source, /user\?\.username/);
   assert.match(source, /isDiscordUserId/);
   assert.match(source, /identity\.id !== target\.accountId/);
+});
+
+test("reports structured account discovery failures to the popup", () => {
+  assert.match(source, /readAccountIdentityResult/);
+  assert.match(source, /discord-user-store-not-found/);
+  assert.match(source, /discord-not-signed-in/);
+  assert.match(source, /accountError/);
+  assert.match(source, /accountErrorMessage/);
 });
 
 test("does not read Discord tokens, cookies, or page local storage", () => {
@@ -50,7 +70,6 @@ test("uses actual Discord account IDs rather than manual labels for failover", (
   assert.match(source, /tab\.accountId === previous\.accountId/);
   assert.doesNotMatch(source, /accountLabels|accountLabel|same-label-failover/);
 });
-
 
 test("clears activity whenever the selected Discord account can no longer be verified", () => {
   assert.match(source, /await executeInDiscord\(target\.tabId, null\)/);

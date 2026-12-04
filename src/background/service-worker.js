@@ -87,6 +87,25 @@ function detectBrowserName() {
   return "chrome";
 }
 
+function accountErrorMessage(error) {
+  switch (error) {
+    case "discord-webpack-not-ready":
+      return "Discord Web is still loading. Reload the tab and try again. (discord-webpack-not-ready)";
+    case "discord-module-loader-not-found":
+      return "Discord Web's module loader was not found. Reload the tab and try again. (discord-module-loader-not-found)";
+    case "discord-user-store-not-found":
+      return "The signed-in Discord account could not be found. Reload Discord Web and try again. (discord-user-store-not-found)";
+    case "discord-not-signed-in":
+      return "No Discord account is signed in in this tab. (discord-not-signed-in)";
+    case "discord-probe-failed":
+      return "Discord Web did not respond to the account probe. Reload the tab and try again. (discord-probe-failed)";
+    case "not-a-discord-tab":
+      return "This tab is not an open Discord Web tab.";
+    default:
+      return "The signed-in Discord account is not ready. Reload Discord Web and try again.";
+  }
+}
+
 function scheduleNativeReconnect() {
   if (nativeReconnectScheduled) return;
   const index = Math.min(nativeReconnectAttempt, nativeReconnectDelays.length - 1);
@@ -165,10 +184,13 @@ function announceSelectedTarget(reason) {
   return message ? postToNativeHost(message) : false;
 }
 
-async function readAccountIdentity(tabId) {
+async function readAccountIdentityResult(tabId) {
   const tab = await extensionApi.tabs.get(tabId).catch(() => null);
-  if (!tab || !isDiscordUrl(tab.url)) return null;
+  if (!tab || !isDiscordUrl(tab.url)) {
+    return { identity: null, error: "not-a-discord-tab" };
+  }
 
+  let lastError = "discord-account-not-ready";
   for (let attempt = 0; attempt < 5; attempt += 1) {
     try {
       const results = await extensionApi.scripting.executeScript({
@@ -177,41 +199,86 @@ async function readAccountIdentity(tabId) {
         func: () => {
           try {
             const chunks = window.webpackChunkdiscord_app;
-            if (!Array.isArray(chunks)) return null;
-            let webpackRequire;
-            chunks.push([[Symbol("brp-account-probe")], {}, (require) => { webpackRequire = require; }]);
-            chunks.pop();
-            if (!webpackRequire?.c) return null;
+            if (!Array.isArray(chunks)) {
+              return { identity: null, error: "discord-webpack-not-ready" };
+            }
 
-            for (const module of Object.values(webpackRequire.c)) {
-              const exports = module?.exports;
-              if (!exports || (typeof exports !== "object" && typeof exports !== "function")) continue;
-              const candidates = [exports, exports.default, ...Object.values(exports)];
-              for (const candidate of candidates) {
-                if (!candidate || typeof candidate.getCurrentUser !== "function") continue;
+            const runtimes = [];
+            chunks.push([[Symbol("brp-account-probe")], {}, (require) => { runtimes.push(require); }]);
+            chunks.pop();
+            if (runtimes.length === 0) {
+              return { identity: null, error: "discord-module-loader-not-found" };
+            }
+
+            const sorted = runtimes
+              .filter((runtime) => runtime?.c && typeof runtime.c === "object")
+              .sort((a, b) => Object.keys(b.c).length - Object.keys(a.c).length);
+            if (sorted.length === 0) {
+              return { identity: null, error: "discord-module-loader-not-found" };
+            }
+
+            let sawUserStore = false;
+            for (const webpackRequire of sorted) {
+              for (const module of Object.values(webpackRequire.c)) {
+                const exports = module?.exports;
+                if (!exports || (typeof exports !== "object" && typeof exports !== "function")) continue;
+
+                let candidates;
                 try {
-                  const user = candidate.getCurrentUser();
-                  const id = typeof user?.id === "string" ? user.id : "";
-                  const username = typeof user?.username === "string" ? user.username.trim() : "";
-                  const validId = id.length >= 17 && id.length <= 20 && [...id].every((character) => character >= "0" && character <= "9");
-                  if (!validId || !username) continue;
-                  const globalName = typeof user.globalName === "string" ? user.globalName.trim() : "";
-                  return { id, username: username.slice(0, 48), displayName: (globalName || username).slice(0, 48) };
-                } catch {}
+                  candidates = [exports, exports.default, ...Object.values(exports)];
+                } catch {
+                  continue;
+                }
+
+                for (const candidate of candidates) {
+                  if (!candidate || (typeof candidate !== "object" && typeof candidate !== "function")) continue;
+
+                  let getCurrentUser;
+                  try {
+                    getCurrentUser = candidate.getCurrentUser;
+                  } catch {
+                    continue;
+                  }
+                  if (typeof getCurrentUser !== "function") continue;
+
+                  sawUserStore = true;
+                  try {
+                    const user = getCurrentUser.call(candidate);
+                    const id = typeof user?.id === "string" ? user.id : "";
+                    const username = typeof user?.username === "string" ? user.username.trim() : "";
+                    const validId = id.length >= 17 && id.length <= 20 && [...id].every((character) => character >= "0" && character <= "9");
+                    if (!validId || !username) continue;
+                    const globalName = typeof user.globalName === "string" ? user.globalName.trim() : "";
+                    return {
+                      identity: { id, username: username.slice(0, 48), displayName: (globalName || username).slice(0, 48) },
+                      error: null
+                    };
+                  } catch {}
+                }
               }
             }
-            return null;
+
+            return { identity: null, error: sawUserStore ? "discord-not-signed-in" : "discord-user-store-not-found" };
           } catch {
-            return null;
+            return { identity: null, error: "discord-probe-failed" };
           }
         }
       });
-      const identity = results?.[0]?.result;
-      if (identity && isDiscordUserId(identity.id) && typeof identity.displayName === "string") return identity;
-    } catch {}
+      const result = results?.[0]?.result;
+      if (result?.identity && isDiscordUserId(result.identity.id) && typeof result.identity.displayName === "string") {
+        return { identity: result.identity, error: null };
+      }
+      if (typeof result?.error === "string") lastError = result.error;
+    } catch {
+      lastError = "discord-probe-failed";
+    }
     if (attempt < 4) await new Promise((resolve) => setTimeout(resolve, 400));
   }
-  return null;
+  return { identity: null, error: lastError };
+}
+
+async function readAccountIdentity(tabId) {
+  return (await readAccountIdentityResult(tabId)).identity;
 }
 
 async function listDiscordTabs() {
@@ -219,7 +286,7 @@ async function listDiscordTabs() {
   return Promise.all(tabs
     .filter((tab) => Number.isSafeInteger(tab.id))
     .map(async (tab) => {
-      const identity = await readAccountIdentity(tab.id);
+      const { identity, error } = await readAccountIdentityResult(tab.id);
       if (selectedTarget?.tabId === tab.id && identity && identity.id !== selectedTarget.accountId) {
         await executeInDiscord(tab.id, null).catch(() => {});
         await invalidateSelectedTarget("discord-account-changed");
@@ -231,6 +298,7 @@ async function listDiscordTabs() {
         visible: discordTabs.get(tab.id)?.visible ?? false,
         accountId: identity?.id ?? null,
         accountName: identity?.displayName ?? null,
+        accountError: identity ? null : accountErrorMessage(error),
         selected: selectedTarget?.tabId === tab.id
       };
     }))
@@ -242,9 +310,9 @@ async function setTarget(tabId, reason = "user-selected") {
   if (!tab || !Number.isSafeInteger(tab.id) || !isDiscordUrl(tab.url)) {
     return { ok: false, error: "The selected tab is not an open Discord Web tab." };
   }
-  const identity = await readAccountIdentity(tabId);
+  const { identity, error } = await readAccountIdentityResult(tabId);
   if (!identity) {
-    return { ok: false, error: "Could not read the signed-in Discord account. Reload Discord Web and try again." };
+    return { ok: false, error: accountErrorMessage(error) };
   }
 
   const previousTarget = selectedTarget;
@@ -302,12 +370,20 @@ async function executeInDiscord(tabId, activity) {
           return { ok: false, reason: "discord-webpack-not-ready" };
         }
 
-        let webpackRequire;
-        chunks.push([[Symbol("brp-module-probe")], {}, (require) => {
-          webpackRequire = require;
-        }]);
+        const runtimes = [];
+        chunks.push([[Symbol("brp-module-probe")], {}, (require) => { runtimes.push(require); }]);
         chunks.pop();
 
+        let webpackRequire = null;
+        let bestSize = -1;
+        for (const runtime of runtimes) {
+          if (!runtime?.c || typeof runtime.c !== "object") continue;
+          const size = Object.keys(runtime.c).length;
+          if (size > bestSize) {
+            bestSize = size;
+            webpackRequire = runtime;
+          }
+        }
         if (!webpackRequire?.c) {
           return { ok: false, reason: "discord-module-loader-not-found" };
         }
@@ -317,54 +393,64 @@ async function executeInDiscord(tabId, activity) {
 
         for (const module of Object.values(webpackRequire.c)) {
           const exports = module?.exports;
-          if (!exports || (typeof exports !== "object" && typeof exports !== "function")) {
+          if (!exports || (typeof exports !== "object" && typeof exports !== "function")) continue;
+
+          let candidates;
+          try {
+            candidates = [exports, exports.default, ...Object.values(exports)];
+          } catch {
             continue;
           }
 
-          const candidates = [
-            exports,
-            exports.default,
-            ...Object.values(exports)
-          ];
-
           for (const candidate of candidates) {
-            if (!candidate || (typeof candidate !== "object" && typeof candidate !== "function")) {
-              continue;
-            }
+            if (!candidate || (typeof candidate !== "object" && typeof candidate !== "function")) continue;
 
-            if (
-              !dispatcher &&
-              typeof candidate.dispatch === "function" &&
-              typeof candidate.subscribe === "function"
-            ) {
-              dispatcher = candidate;
-            }
-
-            if (!assetUtils) {
-              for (const [key, value] of Object.entries(candidate)) {
-                if (typeof value !== "function") continue;
-                if (key !== "fetchAssetIds") {
-                  let source = "";
-                  try {
-                    source = Function.prototype.toString.call(value);
-                  } catch {
-                    continue;
-                  }
-                  if (
-                    !source.includes('.startsWith("http:")') ||
-                    !source.includes(".dispatch({")
-                  ) {
-                    continue;
-                  }
+            try {
+              if (!dispatcher) {
+                const candidateDispatcher = candidate._dispatcher;
+                if (
+                  candidateDispatcher &&
+                  typeof candidateDispatcher.dispatch === "function" &&
+                  typeof candidateDispatcher.subscribe === "function"
+                ) {
+                  dispatcher = candidateDispatcher;
                 }
-                assetUtils = { owner: candidate, method: key };
-                break;
               }
-            }
+              if (
+                !dispatcher &&
+                typeof candidate.dispatch === "function" &&
+                typeof candidate.subscribe === "function" &&
+                typeof candidate.register === "function"
+              ) {
+                dispatcher = candidate;
+              }
+
+              if (!assetUtils) {
+                let entries;
+                try {
+                  entries = Object.entries(candidate);
+                } catch {
+                  entries = [];
+                }
+                for (const [key, value] of entries) {
+                  if (typeof value !== "function") continue;
+                  if (key !== "fetchAssetIds") {
+                    let source = "";
+                    try {
+                      source = Function.prototype.toString.call(value);
+                    } catch {
+                      continue;
+                    }
+                    if (!source.includes('.startsWith("http:")') || !source.includes(".dispatch({")) continue;
+                  }
+                  assetUtils = { owner: candidate, method: key, fn: value };
+                  break;
+                }
+              }
+            } catch {}
 
             if (dispatcher && assetUtils) break;
           }
-
           if (dispatcher && assetUtils) break;
         }
 
@@ -373,7 +459,7 @@ async function executeInDiscord(tabId, activity) {
         }
 
         if (nextActivity?.assets && assetUtils) {
-          const fetchAssetIds = assetUtils.owner[assetUtils.method];
+          const fetchAssetIds = assetUtils.fn;
           for (const key of ["large_image", "small_image"]) {
             const image = nextActivity.assets[key];
             if (typeof image !== "string" || !image) continue;
@@ -401,6 +487,8 @@ async function executeInDiscord(tabId, activity) {
 
         dispatcher.dispatch({
           type: "LOCAL_ACTIVITY_UPDATE",
+          socketId: "better-rich-presence",
+          pid: 0,
           activity: nextActivity
         });
         return {
@@ -449,10 +537,16 @@ async function applyHostActivity(source) {
   }
 
   if (activity) {
-    const identity = await readAccountIdentity(target.tabId);
+    const { identity, error } = await readAccountIdentityResult(target.tabId);
     if (!identity) {
       await executeInDiscord(target.tabId, null).catch(() => {});
-      postToNativeHost({ protocolVersion: PresenceProtocol.protocolVersion, type: "activity-result", success: false, tabId: target.tabId, reason: "discord-account-not-ready" });
+      postToNativeHost({
+        protocolVersion: PresenceProtocol.protocolVersion,
+        type: "activity-result",
+        success: false,
+        tabId: target.tabId,
+        reason: error ?? "discord-account-not-ready"
+      });
       return;
     }
     if (identity.id !== target.accountId) {

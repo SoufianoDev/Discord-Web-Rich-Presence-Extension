@@ -69,3 +69,7 @@ The adapter must report an unavailable dispatcher rather than guessing when Disc
 The extension locates Discord's in-memory UserStore export and calls `getCurrentUser()`. It reads only `id`, `username`, and `globalName`/display name. The numeric ID is the stable comparison key; display names and usernames can change. This is an undocumented Discord Web interface and may require adapter updates. The implementation must fail closed if the store is missing and must never fall back to tokens, cookies, page local storage, or message inspection.
 
 The selected target and its numeric account ID are retained in the browser extension's own storage (session storage when supported, with extension-local storage as a fallback). This is separate from Discord page storage. If the account ID cannot be re-verified or changes, the extension clears the currently published activity before invalidating or pausing the target.
+
+## Discord Web runtime selection
+
+Discord Web's `webpackChunkdiscord_app` array may invoke more than one module runtime when a probe chunk is pushed. The adapter keeps every runtime callback and selects the runtime with the largest `c` module registry; the last callback is often a small shell runtime. The Flux dispatcher is taken from a store instance's `_dispatcher` rather than inferred from an arbitrary object with `dispatch`/`subscribe`. Local activity is dispatched as `LOCAL_ACTIVITY_UPDATE` with a stable synthetic `socketId` and `pid` so the activity can be replaced and cleared reliably.
