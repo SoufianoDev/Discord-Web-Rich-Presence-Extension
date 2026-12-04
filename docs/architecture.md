@@ -4,7 +4,7 @@ The extension is a context provider, not a Rich Presence publisher.
 
 ```
 Discord Web tab
-  ├─ read-only UserStore probe (id, username, display name, avatar hash)
+  ├─ read-only UserStore probe (id, username, display name, avatar hash, legacy discriminator for default-avatar fallback)
   ├─ document.title
   └─ visibility/focus
         │
