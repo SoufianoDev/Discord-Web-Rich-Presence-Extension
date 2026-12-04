@@ -12,7 +12,7 @@ From the Discord Web tab:
 - `document.title`
 - tab visibility and focus
 
-The UserStore probe is read-only. It calls `getCurrentUser()` and reads those fields. It does not mutate Discord state.
+The UserStore probe is read-only. It calls `getCurrentUser()` and reads those fields. The discriminator is used only to calculate the fallback avatar for legacy accounts; it is not sent to the desktop app. The ID-based Snowflake formula is used for migrated accounts. The probe does not mutate Discord state.
 
 ## What the extension sends
 
