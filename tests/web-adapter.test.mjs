@@ -73,6 +73,8 @@ test("keeps asynchronous account refresh results tied to the selected target", (
   const selection = source.slice(selectionStart, selectionEnd);
   assert.ok(selection.includes("const generation = ++targetSelectionGeneration"));
   assert.ok(selection.includes("generation !== targetSelectionGeneration"));
+  assert.ok(selection.includes("if (selectedTarget !== target || generation !== targetSelectionGeneration)"));
+  assert.ok(selection.includes("targetSelectedMessage(target, reason)"));
 
   const messageStart = source.indexOf('if (message?.type !== "discord-tab-state"');
   const messageEnd = source.indexOf("\n});", messageStart);
