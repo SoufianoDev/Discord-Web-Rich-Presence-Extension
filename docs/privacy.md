@@ -8,6 +8,7 @@ From the Discord Web tab:
 - `username`
 - `globalName` (display name), falling back to `username`
 - `avatar` hash
+- `discriminator`, used only to calculate the legacy default-avatar index when no custom avatar exists
 - `document.title`
 - tab visibility and focus
 
