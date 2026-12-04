@@ -12,6 +12,7 @@ test("reads signed-in Discord account identity from the in-memory UserStore", ()
   assert.match(source, /user\?\.id/);
   assert.match(source, /user\?\.username/);
   assert.match(source, /user\.avatar/);
+  assert.match(source, /user\.discriminator/);
   assert.match(source, /avatarHash/);
   assert.match(source, /isDiscordUserId/);
   assert.match(source, /identity\.id !== selectedTarget\.accountId/);
