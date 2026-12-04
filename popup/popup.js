@@ -1,8 +1,12 @@
 const extensionApi = globalThis.browser ?? globalThis.chrome;
 const nativeStatus = document.querySelector("#native-status");
+const nativeMode = document.querySelector("#native-mode");
 const tabCount = document.querySelector("#tab-count");
 const tabSelect = document.querySelector("#tab-select");
 const accountName = document.querySelector("#account-name");
+const accountUsername = document.querySelector("#account-username");
+const accountAvatar = document.querySelector("#account-avatar");
+const modeWarning = document.querySelector("#mode-warning");
 let currentTabs = [];
 const selectButton = document.querySelector("#select-target");
 const targetStatus = document.querySelector("#target-status");
@@ -13,12 +17,19 @@ function showTargetStatus(text, isError = false) {
   targetStatus.dataset.error = String(isError);
 }
 
+function modeLabel(mode) {
+  if (mode === "web") return "Web Mode";
+  if (mode === "desktop") return "Desktop Mode";
+  return "Unknown";
+}
+
 async function refreshStatus() {
   try {
     const status = await extensionApi.runtime.sendMessage({ type: "get-extension-status" });
     const tabs = status.tabs ?? [];
     currentTabs = tabs;
     nativeStatus.textContent = status.nativeStatus;
+    nativeMode.textContent = modeLabel(status.nativeMode);
     tabCount.textContent = String(tabs.length);
     tabSelect.replaceChildren();
 
@@ -36,7 +47,8 @@ async function refreshStatus() {
         option.value = String(tab.tabId);
         const active = tab.active ? " · active" : "";
         const account = tab.accountName ?? "Signed-in account unavailable";
-        option.textContent = `${account} · tab ${tab.tabId} · window ${tab.windowId ?? "?"}${active}`;
+        const username = tab.username ? ` (@${tab.username})` : "";
+        option.textContent = `${account}${username} · tab ${tab.tabId}${active}`;
         option.disabled = !tab.accountId;
         option.selected = tab.selected;
         option.title = tab.accountError ?? "";
@@ -44,20 +56,37 @@ async function refreshStatus() {
       }
     }
 
-    if (status.selectedTarget) {
-      accountName.textContent = `Selected account: ${status.selectedTarget.accountName}`;
-      showTargetStatus(`Selected tab ${status.selectedTarget.tabId}`);
+    const target = status.selectedTarget;
+    if (target) {
+      accountName.textContent = target.accountName || "Discord account";
+      accountUsername.textContent = target.username ? `@${target.username}` : "";
+      if (target.avatarUrl) {
+        accountAvatar.src = target.avatarUrl;
+        accountAvatar.alt = `${target.accountName || "Discord"} avatar`;
+        accountAvatar.hidden = false;
+      } else {
+        accountAvatar.hidden = true;
+      }
+      showTargetStatus(`Selected tab ${target.tabId}${target.tabTitle ? ` · ${target.tabTitle}` : ""}`);
     } else {
       accountName.textContent = "Choose a Discord account from the list.";
-      showTargetStatus("No target selected.");
+      accountUsername.textContent = "";
+      accountAvatar.hidden = true;
+      showTargetStatus(status.lastError ? `Selection cleared: ${status.lastError}` : "No target selected.", Boolean(status.lastError));
     }
     updateSelectButton();
 
-    notice.textContent = status.nativeStatus === "connected"
-      ? "Connected to Better Rich Presence. Select the signed-in Discord Web account below."
-      : "The desktop Native Messaging host is not connected.";
+    modeWarning.hidden = status.nativeMode !== "desktop";
+    if (status.nativeStatus !== "connected") {
+      notice.textContent = "The desktop Native Messaging host is not connected. Open Better RPC and select Web Mode.";
+    } else if (status.nativeMode === "desktop") {
+      notice.textContent = "Desktop Mode is active. Switch to Web Mode in Better RPC to publish from Discord Web.";
+    } else {
+      notice.textContent = "Connected. Better RPC publishes through the local Discord desktop client using the selected Discord Web account.";
+    }
   } catch {
     nativeStatus.textContent = "Unavailable";
+    nativeMode.textContent = "Unknown";
     notice.textContent = "The extension could not read its background status.";
   }
 }

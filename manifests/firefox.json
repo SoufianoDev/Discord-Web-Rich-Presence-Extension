@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Discord Web Rich Presence",
-  "version": "0.1.1",
-  "description": "Publish Better Rich Presence activity to a selected Discord Web session.",
+  "version": "0.2.0",
+  "description": "Provide the selected Discord Web account and tab context to Better Rich Presence.",
   "permissions": [
     "nativeMessaging",
     "storage",

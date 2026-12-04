@@ -1,19 +1,63 @@
-# Privacy contract
+# Privacy
 
-The extension is restricted to `https://discord.com/*`.
+## What the extension reads
 
-It must not access or transmit:
+From the Discord Web tab:
 
-- Discord session tokens or authentication secrets.
-- Cookies or local storage.
-- Message bodies, channel contents, or user activity in conversations.
-- Browsing history or unrelated tab URLs.
-- Credentials, payment details, or other page form contents.
+- signed-in user `id` (numeric Discord user ID)
+- `username`
+- `globalName` (display name), falling back to `username`
+- `avatar` hash
+- `discriminator`, used only to calculate the legacy default-avatar index when no custom avatar exists
+- `document.title`
+- tab visibility and focus
 
-The content script reports only whether the Discord tab is visible and focused, plus a lifecycle phase. The background uses the browser-provided tab and window IDs. It does not forward tab titles or full URLs.
+The UserStore probe is read-only. It calls `getCurrentUser()` and reads those fields. The discriminator is used only to calculate the fallback avatar for legacy accounts; it is not sent to the desktop app. The ID-based Snowflake formula is used for migrated accounts. The probe does not mutate Discord state.
 
-The popup reads the current Discord user's numeric account ID, username, and display name from Discord Web's in-memory UserStore. The numeric ID is used to verify the selected account and perform same-account tab failover. The display name is shown in the popup. These fields are sent only to the local desktop app over Native Messaging; no remote service receives them. The selected tab and account metadata are stored in the extension's own browser storage (session storage where supported, otherwise extension-local storage) so the target can be restored. The extension never accesses Discord's page localStorage.
+## What the extension sends
 
-The extension reads only the current UserStore user's ID, username, and display name from Discord Web's in-memory Webpack modules. It does not read authentication tokens, cookies, page local storage, message contents, channel contents, or browsing history. The page adapter separately locates Discord Web's internal Flux dispatcher, resolves image URLs using the internal ApplicationAssetUtils module, and sends an activity object. These are undocumented Discord Web internals and may stop working after a web-client update.
+Only to the local Better RPC native host over the browser's Native Messaging transport:
 
-The `alarms` permission is used only to retry a disconnected Native Messaging host with bounded delays. It does not inspect browsing activity or schedule background collection.
+- protocol version, message ID, and message type
+- browser name and extension version
+- selected tab ID and window ID
+- account ID, display name, username, and avatar URL
+- tab title (bounded to 128 characters)
+- visibility, focus, and lifecycle phase
+- heartbeat timestamps and command results
+
+The native host is registered for this extension ID only. The host communicates with the desktop app over a loopback TCP connection protected by a per-install secret.
+
+## What the extension does not access
+
+- Discord tokens or refresh tokens
+- cookies
+- authorization headers
+- messages or message content
+- channel contents
+- page local storage, session storage, or IndexedDB
+- OAuth scopes or user-account API calls
+- Discord's internal activity dispatcher
+
+## What is published
+
+The desktop app publishes the activity through Discord's official local RPC to the running Discord Desktop client. The extension does not inject anything into Discord Web.
+
+The published activity contains a generic “Discord Web” line and the selected tab title. The tab title can include a server or channel name. Only enable Browser Mode when you are willing to show that title on your Discord profile.
+
+## Retention
+
+The extension stores the selected target and tracked tab state in `chrome.storage.session` when available, otherwise `chrome.storage.local`. This is local to the browser profile. The desktop app stores its own settings in its normal settings store.
+
+The extension sends no analytics and makes no network requests other than Discord Web page access and the local Native Messaging host.
+
+## Permissions
+
+- `nativeMessaging`: talk to the local Better RPC host.
+- `storage`: remember the selected target and tab state.
+- `tabs`: find Discord Web tabs and read their titles.
+- `scripting`: run the read-only UserStore probe in the Discord Web page.
+- `alarms`: heartbeat and bounded reconnect.
+- `https://discord.com/*`: required for the content script and probe.
+
+No `cookies`, `history`, `webRequest`, or `debugger` permission is requested.

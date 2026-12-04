@@ -41,5 +41,19 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .target-status[data-error="true"] { color: #ed7777; }
 .notice { margin-top: 12px; }
 
-.account-name { margin: 0; color: #f2f3f5; font-size: 12px; font-weight: 600; }
+.account-card {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px; border: 1px solid #3f4147; border-radius: 8px; background: #2b2d31;
+}
+#account-avatar {
+  width: 40px; height: 40px; flex: 0 0 40px; border-radius: 50%;
+  border: 2px solid #5865f2; object-fit: cover; background: #1e1f22;
+}
+.account-meta { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.account-meta strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+#account-username { color: #b5bac1; font-size: 11px; }
+.mode-warning {
+  margin: 0; padding: 8px; border-radius: 6px; background: #4a2b2b;
+  color: #ffb3b3; font-size: 11px; line-height: 1.45;
+}
 select option:disabled { color: #858b95; }

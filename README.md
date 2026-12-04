@@ -1,46 +1,46 @@
 # Discord Web Rich Presence Extension
 
-A browser extension companion for [Better Rich Presence for Discord](https://github.com/SoufianoDev/Better-Rich-Presence-For-Discord).
+Provides the selected Discord Web account and tab context to [Better Rich Presence](https://github.com/SoufianoDev/Better-Rich-Presence-For-Discord). The desktop app publishes Rich Presence through Discord's official local RPC; the extension does not inject activity into Discord Web.
 
-It receives activity updates from the desktop app through Native Messaging and publishes them to a user-selected Discord Web tab. The user chooses a Discord Web tab from a list showing its signed-in Discord account. Same-account failover uses the numeric Discord user ID read from Discord Web's in-memory UserStore.
+## Requirements
 
-## Status
+- Better Rich Presence desktop app with Browser Mode.
+- Discord Desktop running and signed into the same account as Discord Web.
+- Chrome/Chromium 111+ or Firefox 128+.
+- The Better RPC native host installed by the desktop app.
 
-The browser-side implementation includes:
+## How it works
 
-- Chromium and Firefox Manifest V3 packaging.
-- Discord Web tab discovery and target selection.
-- Signed-in Discord account discovery and same-account tab failover.
-- Native Messaging client with a versioned JSON protocol.
-- Experimental Discord Web activity dispatcher and Discord asset-ID resolution.
-- Validation for Application IDs, activity text, timestamps, and HTTPS assets.
+1. Open Discord Web and sign in.
+2. Open the extension popup.
+3. Select the Discord Web tab and click **Use this account**.
+4. In Better RPC, switch the main selector to **Web Mode**.
 
-The desktop companion now includes the Native Messaging host, browser-profile registration, and mutually exclusive Browser Mode routing. The two repositories are wired together and CI-tested. Live end-to-end testing against an authenticated Discord Web session has not yet been completed; treat the adapter as experimental.
+The extension sends the account name, username, avatar, numeric ID, and tab title to the local desktop app over Native Messaging. Better RPC compares the Web account ID with the Discord Desktop account ID. If they match, it publishes “Discord Web” with the tab title. If they differ or cannot be verified, it blocks publishing and shows why.
 
-## Compatibility
+## Why the accounts must match
 
-The Discord Web adapter uses undocumented internal Webpack and activity-dispatcher interfaces. Discord does not provide a public API for arbitrary browser extensions to publish Rich Presence. The adapter can break when Discord updates its web client.
+Discord RPC Rich Presence works through the running Discord Desktop client. It cannot publish as a different Discord Web account. This extension does not use OAuth, user tokens, or self-bot behavior, so it cannot target a different Web account. See [Architecture](docs/architecture.md) for the full limitation.
 
-The extension reads only the current user's numeric ID, username, and display name from Discord Web's in-memory UserStore. It does not read tokens, cookies, page local storage, messages, or browsing history. The ID is used for local account verification and failover.
+## Security and privacy
+
+The extension reads the signed-in user's `id`, `username`, `globalName`, `avatar`, and `document.title`. It reads `discriminator` only to calculate the correct legacy default avatar and does not forward it to the desktop app. It does not read messages, tokens, cookies, authorization headers, or page storage. See [Privacy](docs/privacy.md).
+
+## Protocol
+
+Native Messaging protocol v2 is documented in [docs/native-messaging-protocol.md](docs/native-messaging-protocol.md).
 
 ## Development
 
-Requires Node.js 22 or newer.
-
 ```sh
-npm install
 npm test
 npm run check
 npm run package:chromium
 npm run package:firefox
 ```
 
-Load `dist/chromium` as an unpacked extension in Chrome, Edge, Brave, or Vivaldi. Load `dist/firefox` as a temporary add-on in Firefox. Successful Verify runs also publish downloadable Chromium and Firefox package artifacts. The desktop companion registers Native Messaging on Linux and Windows; macOS registration is not implemented. Firefox Snap/Flatpak packages may require the Mozilla Native Messaging portal/proxy.
+Tests are source-level regression tests; they are not browser integration tests.
 
-## Companion desktop app
+## Status
 
-[Better Rich Presence for Discord](https://github.com/SoufianoDev/Better-Rich-Presence-For-Discord)
-
-## License
-
-MIT. See [LICENSE](LICENSE).
+Experimental. The extension and desktop app must be built and installed from the same release. The live Chrome session is not restarted by the test suite.

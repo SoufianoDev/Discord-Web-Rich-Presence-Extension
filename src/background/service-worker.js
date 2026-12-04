@@ -8,14 +8,18 @@ const nativeHostName = "com.soufianodev.better_rich_presence";
 const nativeRetryDelay = 3000;
 const nativeReconnectDelays = [30000, 60000, 120000, 300000];
 const nativeReconnectAlarm = "native-host-reconnect";
+const heartbeatAlarm = "native-host-heartbeat";
 const storageArea = extensionApi.storage.session ?? extensionApi.storage.local;
 
 let nativePort = null;
 let nativeStatus = "not-connected";
+let nativeMode = "unknown";
 let lastNativeAttempt = 0;
 let nativeReconnectAttempt = 0;
 let nativeReconnectScheduled = false;
+let lastError = null;
 let selectedTarget = null;
+let targetSelectionGeneration = 0;
 const discordTabs = new Map();
 
 const restored = storageArea.get(["trackedDiscordTabs", "selectedTarget"])
@@ -24,7 +28,13 @@ const restored = storageArea.get(["trackedDiscordTabs", "selectedTarget"])
       if (Number.isSafeInteger(tabId) && state && typeof state.visible === "boolean") discordTabs.set(tabId, state);
     }
     if (savedTarget && Number.isSafeInteger(savedTarget.tabId) && isDiscordUserId(savedTarget.accountId)) {
-      selectedTarget = savedTarget;
+      selectedTarget = {
+        ...savedTarget,
+        accountName: typeof savedTarget.accountName === "string" ? savedTarget.accountName : "",
+        username: typeof savedTarget.username === "string" ? savedTarget.username : "",
+        avatarHash: typeof savedTarget.avatarHash === "string" ? savedTarget.avatarHash : "",
+        tabTitle: typeof savedTarget.tabTitle === "string" ? savedTarget.tabTitle : ""
+      };
     }
 
     const tabs = await extensionApi.tabs.query({ url: "https://discord.com/*" });
@@ -45,20 +55,6 @@ async function persistState() {
       selectedTarget
     });
   } catch {}
-}
-
-async function invalidateSelectedTarget(reason) {
-  const previous = selectedTarget;
-  if (!previous) return;
-  selectedTarget = null;
-  await persistState();
-  postToNativeHost({
-    protocolVersion: PresenceProtocol.protocolVersion,
-    type: "target-unavailable",
-    previousTabId: previous.tabId,
-    accountId: previous.accountId,
-    reason
-  });
 }
 
 function isDiscordUserId(value) {
@@ -99,6 +95,8 @@ function accountErrorMessage(error) {
       return "No Discord account is signed in in this tab. (discord-not-signed-in)";
     case "discord-probe-failed":
       return "Discord Web did not respond to the account probe. Reload the tab and try again. (discord-probe-failed)";
+    case "account-identity-unavailable":
+      return "The signed-in Discord account could not be verified. Reload Discord Web and try again.";
     case "not-a-discord-tab":
       return "This tab is not an open Discord Web tab.";
     default:
@@ -115,10 +113,24 @@ function scheduleNativeReconnect() {
   extensionApi.alarms.create(nativeReconnectAlarm, { when: Date.now() + delay });
 }
 
+extensionApi.alarms.create(heartbeatAlarm, { periodInMinutes: 1 });
+
 extensionApi.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name !== nativeReconnectAlarm) return;
-  nativeReconnectScheduled = false;
-  if (!nativePort) connectNativeHost();
+  if (alarm.name === nativeReconnectAlarm) {
+    nativeReconnectScheduled = false;
+    if (!nativePort) connectNativeHost();
+    return;
+  }
+  if (alarm.name !== heartbeatAlarm) return;
+  if (!nativePort) {
+    connectNativeHost();
+    return;
+  }
+  postToNativeHost({
+    protocolVersion: PresenceProtocol.protocolVersion,
+    type: "ping",
+    timestamp: Date.now()
+  });
 });
 
 function connectNativeHost() {
@@ -131,17 +143,36 @@ function connectNativeHost() {
     nativePort = extensionApi.runtime.connectNative(nativeHostName);
     nativePort.onMessage.addListener((message) => {
       if (!message || message.protocolVersion !== PresenceProtocol.protocolVersion) return;
-      if (message.type === "host-status") {
-        nativeStatus = message.status === "ready" ? "connected" : "unavailable";
-        if (message.status === "ready") {
-          nativeReconnectAttempt = 0;
-          nativeReconnectScheduled = false;
-          extensionApi.alarms.clear(nativeReconnectAlarm);
-        }
-      } else if (message.type === "set-activity") {
-        applyHostActivity(message.activity);
-      } else if (message.type === "clear-activity") {
-        applyHostActivity(null);
+      switch (message.type) {
+        case "host-status":
+          nativeStatus = message.status === "ready" ? "connected" : "unavailable";
+          if (message.status === "ready") {
+            nativeReconnectAttempt = 0;
+            nativeReconnectScheduled = false;
+            extensionApi.alarms.clear(nativeReconnectAlarm);
+          }
+          break;
+        case "hello-ack":
+          nativeStatus = "connected";
+          nativeMode = message.mode === "web" ? "web" : "desktop";
+          if (nativeMode === "web") announceSelectedTarget("background-reconnected");
+          break;
+        case "mode-changed":
+          nativeMode = message.mode === "web" ? "web" : "desktop";
+          if (nativeMode === "web") announceSelectedTarget("background-reconnected");
+          break;
+        case "request-account-refresh":
+          refreshSelectedTarget(message.requestId).catch(() => {});
+          break;
+        case "pong":
+          break;
+        case "shutdown":
+          nativePort?.disconnect();
+          nativePort = null;
+          nativeStatus = "not-connected";
+          break;
+        default:
+          break;
       }
     });
     nativePort.onDisconnect.addListener(() => {
@@ -150,12 +181,14 @@ function connectNativeHost() {
       nativeStatus = error ? "unavailable" : "not-connected";
       scheduleNativeReconnect();
     });
-    nativePort.postMessage({
+    nativePort.postMessage(PresenceProtocol.withMessageId({
       protocolVersion: PresenceProtocol.protocolVersion,
       type: "hello",
       client: "discord-web-rich-presence-extension",
-      browser: detectBrowserName()
-    });
+      extensionVersion: extensionApi.runtime.getManifest().version,
+      browser: detectBrowserName(),
+      capabilities: ["account-identity", "tab-title", "heartbeat", "mode-control"]
+    }));
     restored.then(() => announceSelectedTarget("background-reconnected"));
     return true;
   } catch {
@@ -169,7 +202,7 @@ function connectNativeHost() {
 function postToNativeHost(message) {
   if (!message || !connectNativeHost() || !nativePort) return false;
   try {
-    nativePort.postMessage(message);
+    nativePort.postMessage(PresenceProtocol.withMessageId(message));
     return true;
   } catch {
     nativePort = null;
@@ -179,9 +212,114 @@ function postToNativeHost(message) {
   }
 }
 
-function announceSelectedTarget(reason) {
-  const message = PresenceProtocol.targetSelectedMessage(selectedTarget, reason);
+function postCommandResult(requestId, ok, error = null) {
+  if (typeof requestId !== "string" || !requestId) return;
+  postToNativeHost({
+    protocolVersion: PresenceProtocol.protocolVersion,
+    type: "command-result",
+    requestId,
+    ok,
+    error
+  });
+}
+
+async function announceSelectedTarget(reason) {
+  if (!selectedTarget) return false;
+  const target = selectedTarget;
+  const tab = await extensionApi.tabs.get(target.tabId).catch(() => null);
+  if (!tab || !isDiscordUrl(tab.url)) {
+    await invalidateSelectedTarget("tab-closed");
+    return false;
+  }
+
+  // A restored target is only a hint. Re-read Discord Web's current in-memory
+  // identity before reconnecting or announcing it to the desktop publisher.
+  const { identity, error } = await readAccountIdentityResult(target.tabId);
+  if (selectedTarget !== target) {
+    return false;
+  }
+  if (!identity) {
+    await invalidateSelectedTarget(error || "account-identity-unavailable");
+    return false;
+  }
+  if (identity.id !== target.accountId) {
+    await invalidateSelectedTarget("discord-account-changed");
+    return false;
+  }
+
+  target.accountName = identity.displayName;
+  target.username = identity.username;
+  target.avatarHash = identity.avatarHash;
+  target.discriminator = identity.discriminator;
+  target.tabTitle = (tab.title || target.tabTitle || "").slice(0, 128);
+  await persistState();
+  const message = PresenceProtocol.targetSelectedMessage(target, reason);
   return message ? postToNativeHost(message) : false;
+}
+
+async function refreshSelectedTarget(requestId) {
+  const target = selectedTarget;
+  if (!target) {
+    postCommandResult(requestId, true);
+    return;
+  }
+
+  const tab = await extensionApi.tabs.get(target.tabId).catch(() => null);
+  if (selectedTarget !== target) {
+    postCommandResult(requestId, false, "target-selection-changed");
+    return;
+  }
+  if (!tab || !isDiscordUrl(tab.url)) {
+    await invalidateSelectedTarget("tab-closed", target);
+    postCommandResult(requestId, true);
+    return;
+  }
+
+  const { identity, error } = await readAccountIdentityResult(target.tabId);
+  if (selectedTarget !== target) {
+    postCommandResult(requestId, false, "target-selection-changed");
+    return;
+  }
+  if (!identity) {
+    await invalidateSelectedTarget(error || "account-identity-unavailable", target);
+    postCommandResult(requestId, false, error || "account-identity-unavailable");
+    return;
+  }
+  if (identity.id !== target.accountId) {
+    await invalidateSelectedTarget("discord-account-changed", target);
+    postCommandResult(requestId, false, "discord-account-changed");
+    return;
+  }
+
+  target.accountName = identity.displayName;
+  target.username = identity.username;
+  target.avatarHash = identity.avatarHash;
+  target.discriminator = identity.discriminator;
+  target.tabTitle = (tab.title || target.tabTitle || "").slice(0, 128);
+  await persistState();
+  if (selectedTarget !== target) {
+    postCommandResult(requestId, false, "target-selection-changed");
+    return;
+  }
+  await announceSelectedTarget("background-reconnected");
+  postCommandResult(requestId, true);
+}
+
+async function invalidateSelectedTarget(reason, expectedTarget = null) {
+  const previous = selectedTarget;
+  if (!previous || (expectedTarget && previous !== expectedTarget)) return false;
+  targetSelectionGeneration += 1;
+  selectedTarget = null;
+  lastError = reason;
+  await persistState();
+  postToNativeHost({
+    protocolVersion: PresenceProtocol.protocolVersion,
+    type: "target-unavailable",
+    previousTabId: previous.tabId,
+    accountId: previous.accountId,
+    reason
+  });
+  return true;
 }
 
 async function readAccountIdentityResult(tabId) {
@@ -249,8 +387,16 @@ async function readAccountIdentityResult(tabId) {
                     const validId = id.length >= 17 && id.length <= 20 && [...id].every((character) => character >= "0" && character <= "9");
                     if (!validId || !username) continue;
                     const globalName = typeof user.globalName === "string" ? user.globalName.trim() : "";
+                    const avatarHash = typeof user.avatar === "string" ? user.avatar : "";
+                    const discriminator = typeof user.discriminator === "string" ? user.discriminator : "";
                     return {
-                      identity: { id, username: username.slice(0, 48), displayName: (globalName || username).slice(0, 48) },
+                      identity: {
+                        id,
+                        username: username.slice(0, 48),
+                        displayName: (globalName || username).slice(0, 48),
+                        avatarHash: avatarHash.slice(0, 64),
+                        discriminator: discriminator.slice(0, 4)
+                      },
                       error: null
                     };
                   } catch {}
@@ -288,7 +434,6 @@ async function listDiscordTabs() {
     .map(async (tab) => {
       const { identity, error } = await readAccountIdentityResult(tab.id);
       if (selectedTarget?.tabId === tab.id && identity && identity.id !== selectedTarget.accountId) {
-        await executeInDiscord(tab.id, null).catch(() => {});
         await invalidateSelectedTarget("discord-account-changed");
       }
       return {
@@ -298,6 +443,10 @@ async function listDiscordTabs() {
         visible: discordTabs.get(tab.id)?.visible ?? false,
         accountId: identity?.id ?? null,
         accountName: identity?.displayName ?? null,
+        username: identity?.username ?? null,
+        avatarHash: identity?.avatarHash ?? "",
+        avatarUrl: identity ? PresenceProtocol.avatarUrl(identity.id, identity.avatarHash, identity.discriminator) : "",
+        tabTitle: typeof tab.title === "string" ? tab.title.slice(0, 128) : "",
         accountError: identity ? null : accountErrorMessage(error),
         selected: selectedTarget?.tabId === tab.id
       };
@@ -306,28 +455,39 @@ async function listDiscordTabs() {
 }
 
 async function setTarget(tabId, reason = "user-selected") {
+  const generation = ++targetSelectionGeneration;
   const tab = await extensionApi.tabs.get(tabId).catch(() => null);
+  if (generation !== targetSelectionGeneration) {
+    return { ok: false, error: "The account selection was superseded." };
+  }
   if (!tab || !Number.isSafeInteger(tab.id) || !isDiscordUrl(tab.url)) {
     return { ok: false, error: "The selected tab is not an open Discord Web tab." };
   }
   const { identity, error } = await readAccountIdentityResult(tabId);
+  if (generation !== targetSelectionGeneration) {
+    return { ok: false, error: "The account selection was superseded." };
+  }
   if (!identity) {
     return { ok: false, error: accountErrorMessage(error) };
   }
 
-  const previousTarget = selectedTarget;
-  if (previousTarget && previousTarget.tabId !== tabId) {
-    const previousTab = await extensionApi.tabs.get(previousTarget.tabId).catch(() => null);
-    if (previousTab && isDiscordUrl(previousTab.url)) {
-      try {
-        await executeInDiscord(previousTarget.tabId, null);
-      } catch {}
-    }
-  }
-  selectedTarget = { tabId, accountId: identity.id, accountName: identity.displayName };
+  const target = {
+    tabId,
+    accountId: identity.id,
+    accountName: identity.displayName,
+    username: identity.username,
+    avatarHash: identity.avatarHash,
+    discriminator: identity.discriminator,
+    tabTitle: typeof tab.title === "string" ? tab.title.slice(0, 128) : ""
+  };
+  selectedTarget = target;
+  lastError = null;
   await persistState();
-  postToNativeHost(PresenceProtocol.targetSelectedMessage(selectedTarget, reason));
-  return { ok: true, selectedTarget };
+  if (selectedTarget !== target || generation !== targetSelectionGeneration) {
+    return { ok: false, error: "The account selection was superseded." };
+  }
+  postToNativeHost(PresenceProtocol.targetSelectedMessage(target, reason));
+  return { ok: true, selectedTarget: target };
 }
 
 async function selectFailoverTab(closedTabId) {
@@ -359,230 +519,15 @@ async function removeDiscordTab(tabId) {
   await selectFailoverTab(tabId);
 }
 
-async function executeInDiscord(tabId, activity) {
-  const results = await extensionApi.scripting.executeScript({
-    target: { tabId },
-    world: "MAIN",
-    func: async (nextActivity) => {
-      try {
-        const chunks = window.webpackChunkdiscord_app;
-        if (!Array.isArray(chunks)) {
-          return { ok: false, reason: "discord-webpack-not-ready" };
-        }
-
-        const runtimes = [];
-        chunks.push([[Symbol("brp-module-probe")], {}, (require) => { runtimes.push(require); }]);
-        chunks.pop();
-
-        let webpackRequire = null;
-        let bestSize = -1;
-        for (const runtime of runtimes) {
-          if (!runtime?.c || typeof runtime.c !== "object") continue;
-          const size = Object.keys(runtime.c).length;
-          if (size > bestSize) {
-            bestSize = size;
-            webpackRequire = runtime;
-          }
-        }
-        if (!webpackRequire?.c) {
-          return { ok: false, reason: "discord-module-loader-not-found" };
-        }
-
-        let dispatcher = null;
-        let assetUtils = null;
-
-        for (const module of Object.values(webpackRequire.c)) {
-          const exports = module?.exports;
-          if (!exports || (typeof exports !== "object" && typeof exports !== "function")) continue;
-
-          let candidates;
-          try {
-            candidates = [exports, exports.default, ...Object.values(exports)];
-          } catch {
-            continue;
-          }
-
-          for (const candidate of candidates) {
-            if (!candidate || (typeof candidate !== "object" && typeof candidate !== "function")) continue;
-
-            try {
-              if (!dispatcher) {
-                const candidateDispatcher = candidate._dispatcher;
-                if (
-                  candidateDispatcher &&
-                  typeof candidateDispatcher.dispatch === "function" &&
-                  typeof candidateDispatcher.subscribe === "function"
-                ) {
-                  dispatcher = candidateDispatcher;
-                }
-              }
-              if (
-                !dispatcher &&
-                typeof candidate.dispatch === "function" &&
-                typeof candidate.subscribe === "function" &&
-                typeof candidate.register === "function"
-              ) {
-                dispatcher = candidate;
-              }
-
-              if (!assetUtils) {
-                let entries;
-                try {
-                  entries = Object.entries(candidate);
-                } catch {
-                  entries = [];
-                }
-                for (const [key, value] of entries) {
-                  if (typeof value !== "function") continue;
-                  if (key !== "fetchAssetIds") {
-                    let source = "";
-                    try {
-                      source = Function.prototype.toString.call(value);
-                    } catch {
-                      continue;
-                    }
-                    if (!source.includes('.startsWith("http:")') || !source.includes(".dispatch({")) continue;
-                  }
-                  assetUtils = { owner: candidate, method: key, fn: value };
-                  break;
-                }
-              }
-            } catch {}
-
-            if (dispatcher && assetUtils) break;
-          }
-          if (dispatcher && assetUtils) break;
-        }
-
-        if (!dispatcher) {
-          return { ok: false, reason: "discord-dispatcher-not-found" };
-        }
-
-        if (nextActivity?.assets && assetUtils) {
-          const fetchAssetIds = assetUtils.fn;
-          for (const key of ["large_image", "small_image"]) {
-            const image = nextActivity.assets[key];
-            if (typeof image !== "string" || !image) continue;
-
-            try {
-              const resolved = await fetchAssetIds.call(
-                assetUtils.owner,
-                nextActivity.application_id,
-                [image]
-              );
-              if (typeof resolved?.[0] === "string" && resolved[0]) {
-                nextActivity.assets[key] = resolved[0];
-              } else {
-                delete nextActivity.assets[key];
-              }
-            } catch {
-              delete nextActivity.assets[key];
-            }
-          }
-        } else if (nextActivity?.assets) {
-          // Keep the text activity alive if Discord changes its asset utility.
-          delete nextActivity.assets.large_image;
-          delete nextActivity.assets.small_image;
-        }
-
-        dispatcher.dispatch({
-          type: "LOCAL_ACTIVITY_UPDATE",
-          socketId: "better-rich-presence",
-          pid: 0,
-          activity: nextActivity
-        });
-        return {
-          ok: true,
-          assetsResolved: Boolean(assetUtils),
-          warning: nextActivity?.assets && !assetUtils ? "discord-assets-module-not-found" : null
-        };
-      } catch {
-        return { ok: false, reason: "discord-dispatch-failed" };
-      }
-    },
-    args: [activity]
-  });
-
-  return results?.[0]?.result ?? { ok: false, reason: "no-injection-result" };
-}
-
-async function applyHostActivity(source) {
-  if (!selectedTarget) {
-    postToNativeHost({
-      protocolVersion: PresenceProtocol.protocolVersion,
-      type: "activity-result",
-      success: false,
-      reason: "no-target-selected"
-    });
-    return;
-  }
-
-  const target = selectedTarget;
-  const tab = await extensionApi.tabs.get(target.tabId).catch(() => null);
-  if (!tab || !isDiscordUrl(tab.url)) {
-    await removeDiscordTab(target.tabId);
-    return;
-  }
-
-  const activity = source === null ? null : PresenceProtocol.normalizeActivity(source);
-  if (source !== null && !activity) {
-    postToNativeHost({
-      protocolVersion: PresenceProtocol.protocolVersion,
-      type: "activity-result",
-      success: false,
-      tabId: target.tabId,
-      reason: "invalid-activity-payload"
-    });
-    return;
-  }
-
-  if (activity) {
-    const { identity, error } = await readAccountIdentityResult(target.tabId);
-    if (!identity) {
-      await executeInDiscord(target.tabId, null).catch(() => {});
-      postToNativeHost({
-        protocolVersion: PresenceProtocol.protocolVersion,
-        type: "activity-result",
-        success: false,
-        tabId: target.tabId,
-        reason: error ?? "discord-account-not-ready"
-      });
-      return;
-    }
-    if (identity.id !== target.accountId) {
-      await executeInDiscord(target.tabId, null).catch(() => {});
-      await invalidateSelectedTarget("discord-account-changed");
-      postToNativeHost({ protocolVersion: PresenceProtocol.protocolVersion, type: "activity-result", success: false, tabId: target.tabId, reason: "discord-account-changed" });
-      return;
-    }
-  }
-
-  try {
-    const result = await executeInDiscord(target.tabId, activity);
-    postToNativeHost({
-      protocolVersion: PresenceProtocol.protocolVersion,
-      type: "activity-result",
-      success: result.ok === true,
-      tabId: target.tabId,
-      reason: result.reason ?? result.warning ?? null
-    });
-  } catch {
-    postToNativeHost({
-      protocolVersion: PresenceProtocol.protocolVersion,
-      type: "activity-result",
-      success: false,
-      tabId: target.tabId,
-      reason: "discord-tab-injection-failed"
-    });
-  }
-}
-
 extensionApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === "get-extension-status") {
     connectNativeHost();
     restored.then(async () => {
       sendResponse({
         nativeStatus,
+        nativeMode,
+        protocolVersion: PresenceProtocol.protocolVersion,
+        lastError,
         tabs: await listDiscordTabs(),
         selectedTarget
       });
@@ -605,13 +550,26 @@ extensionApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return;
     }
     discordTabs.set(sender.tab.id, payload.tab);
-    if (selectedTarget?.tabId === sender.tab.id && ["loaded", "focus"].includes(message.phase)) {
-      const identity = await readAccountIdentity(sender.tab.id);
-      if (identity && identity.id !== selectedTarget.accountId) {
-        await invalidateSelectedTarget("discord-account-changed");
+    const target = selectedTarget;
+    if (target?.tabId === sender.tab.id) {
+      if (payload.tab.title) target.tabTitle = payload.tab.title;
+      if (["loaded", "focus", "title"].includes(message.phase)) {
+        const { identity } = await readAccountIdentityResult(sender.tab.id);
+        if (selectedTarget === target) {
+          if (!identity) {
+            await invalidateSelectedTarget("account-identity-unavailable", target);
+          } else if (identity.id !== target.accountId) {
+            await invalidateSelectedTarget("discord-account-changed", target);
+          } else {
+            target.accountName = identity.displayName;
+            target.username = identity.username;
+            target.avatarHash = identity.avatarHash;
+            target.discriminator = identity.discriminator;
+          }
+        }
       }
+      if (selectedTarget === target) await persistState();
     }
-    await persistState();
     sendResponse({ ok: true, nativeStatus, delivered: postToNativeHost(payload) });
   });
   return true;
@@ -624,12 +582,39 @@ extensionApi.tabs.onRemoved.addListener((tabId) => {
 extensionApi.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (typeof changeInfo.url === "string" && !isDiscordUrl(changeInfo.url)) {
     restored.then(() => removeDiscordTab(tabId));
-  } else if (changeInfo.status === "complete" && isDiscordUrl(tab?.url)) {
+    return;
+  }
+
+  if (typeof changeInfo.title === "string" && selectedTarget?.tabId === tabId) {
+    const target = selectedTarget;
+    restored.then(async () => {
+      if (selectedTarget !== target) return;
+      target.tabTitle = changeInfo.title.slice(0, 128);
+      await persistState();
+      if (selectedTarget !== target) return;
+      const state = discordTabs.get(tabId);
+      postToNativeHost({
+        protocolVersion: PresenceProtocol.protocolVersion,
+        type: "tab-state",
+        tab: {
+          id: tabId,
+          windowId: Number.isSafeInteger(tab?.windowId) ? tab.windowId : null,
+          visible: state?.visible ?? false,
+          focused: state?.focused ?? false,
+          phase: "title",
+          title: target.tabTitle
+        }
+      });
+    });
+  }
+
+  if (changeInfo.status === "complete" && isDiscordUrl(tab?.url)) {
     restored.then(async () => {
       if (selectedTarget?.tabId !== tabId) return;
       const identity = await readAccountIdentity(tabId);
-      if (identity && identity.id !== selectedTarget.accountId) {
-        await executeInDiscord(tabId, null).catch(() => {});
+      if (!identity) {
+        await invalidateSelectedTarget("account-identity-unavailable");
+      } else if (identity.id !== selectedTarget.accountId) {
         await invalidateSelectedTarget("discord-account-changed");
       }
     });
