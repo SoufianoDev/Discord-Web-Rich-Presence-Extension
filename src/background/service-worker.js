@@ -234,11 +234,7 @@ async function announceSelectedTarget(reason) {
   // A restored target is only a hint. Re-read Discord Web's current in-memory
   // identity before reconnecting or announcing it to the desktop publisher.
   const { identity, error } = await readAccountIdentityResult(target.tabId);
-  if (
-    !selectedTarget ||
-    selectedTarget.tabId !== target.tabId ||
-    selectedTarget.accountId !== target.accountId
-  ) {
+  if (selectedTarget !== target) {
     return false;
   }
   if (!identity) {
