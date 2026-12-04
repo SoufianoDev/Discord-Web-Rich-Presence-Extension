@@ -24,7 +24,7 @@ Discord RPC Rich Presence works through the running Discord Desktop client. It c
 
 ## Security and privacy
 
-The extension reads only the signed-in user's `id`, `username`, `globalName`, `avatar`, and `document.title`. It does not read messages, tokens, cookies, authorization headers, or page storage. See [Privacy](docs/privacy.md).
+The extension reads the signed-in user's `id`, `username`, `globalName`, `avatar`, and `document.title`. It reads `discriminator` only to calculate the correct legacy default avatar and does not forward it to the desktop app. It does not read messages, tokens, cookies, authorization headers, or page storage. See [Privacy](docs/privacy.md).
 
 ## Protocol
 
