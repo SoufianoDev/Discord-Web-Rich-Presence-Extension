@@ -80,6 +80,7 @@ test("builds a validated Discord account identity payload", () => {
       accountName: "  " + "A".repeat(60) + "  ",
       username: "example_user",
       avatarHash: "abc_DEF123",
+      discriminator: "1234",
       tabTitle: "Discord | #general"
     },
     "background-reconnected"
@@ -100,10 +101,30 @@ test("builds a validated Discord account identity payload", () => {
   assert.equal(protocol.targetSelectedMessage({ tabId: -1, accountId: "123456789012345678" }), null);
 });
 
-test("uses a Discord default avatar when no avatar hash is available", () => {
+test("uses Discord's Snowflake formula for migrated default avatars", () => {
+  const accountId = "123456789012345678";
+  const index = Number((BigInt(accountId) >> 22n) % 6n);
   assert.equal(
-    protocol.avatarUrl("123456789012345678", ""),
-    "https://cdn.discordapp.com/embed/avatars/3.png"
+    protocol.avatarUrl(accountId, ""),
+    `https://cdn.discordapp.com/embed/avatars/${index}.png`
+  );
+  assert.equal(
+    protocol.avatarUrl(accountId, "", "0"),
+    `https://cdn.discordapp.com/embed/avatars/${index}.png`
+  );
+});
+
+test("uses the legacy discriminator formula for old default avatars", () => {
+  assert.equal(
+    protocol.avatarUrl("123456789012345678", "", "1234"),
+    "https://cdn.discordapp.com/embed/avatars/4.png"
+  );
+});
+
+test("prefers custom avatar hashes and rejects malformed account IDs", () => {
+  assert.equal(
+    protocol.avatarUrl("123456789012345678", "avatar_hash"),
+    "https://cdn.discordapp.com/avatars/123456789012345678/avatar_hash.png?size=128"
   );
   assert.equal(protocol.avatarUrl("not-an-id", "hash"), "");
 });
