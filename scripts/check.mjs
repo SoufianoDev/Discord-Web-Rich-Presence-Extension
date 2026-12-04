@@ -57,7 +57,7 @@ assert.match(backgroundSource, /mode-changed/);
 assert.match(backgroundSource, /request-account-refresh/);
 assert.match(backgroundSource, /shutdown/);
 assert.match(backgroundSource, /type: "ping"/);
-assert.match(backgroundSource, /type: "pong"/);
+assert.match(backgroundSource, /case "pong":/);
 assert.match(backgroundSource, /type: "command-result"/);
 assert.doesNotMatch(backgroundSource, /LOCAL_ACTIVITY_UPDATE|executeInDiscord|set-activity|clear-activity|activity-result/);
 assert.doesNotMatch(backgroundSource, /window\.localStorage|document\.cookie|chrome\.cookies|browser\.cookies/);
