@@ -61,6 +61,6 @@ This is the central limitation: RPC can only publish as the account signed into 
 
 ## Privacy boundary
 
-The extension reads only the signed-in user's `id`, `username`, `globalName`, `avatar`, and the page title. It does not read messages, tokens, cookies, authorization headers, or page storage. It sends only the bounded fields listed in `native-messaging-protocol.md` to `127.0.0.1` through the browser's Native Messaging transport.
+The extension reads the signed-in user's `id`, `username`, `globalName`, `avatar`, and `document.title`. It reads `discriminator` only to calculate the correct default avatar for legacy accounts; that field is not forwarded to the desktop app. It does not read messages, tokens, cookies, authorization headers, or page storage. It sends only the bounded fields listed in `native-messaging-protocol.md` to `127.0.0.1` through the browser's Native Messaging transport.
 
 See `privacy.md` for details.
