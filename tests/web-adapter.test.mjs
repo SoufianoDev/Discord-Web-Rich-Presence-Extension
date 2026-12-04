@@ -59,6 +59,28 @@ test("revalidates the saved Discord account before announcing it after reconnect
   assert.ok(announce.includes("selectedTarget !== target"));
 });
 
+test("keeps asynchronous account refresh results tied to the selected target", () => {
+  const refreshStart = source.indexOf("async function refreshSelectedTarget(requestId) {");
+  const refreshEnd = source.indexOf("\n}\n\nasync function invalidateSelectedTarget", refreshStart);
+  const refresh = source.slice(refreshStart, refreshEnd);
+  assert.ok(refresh.includes("const target = selectedTarget"));
+  assert.ok(refresh.includes("readAccountIdentityResult(target.tabId)"));
+  assert.ok(refresh.includes("selectedTarget !== target"));
+  assert.ok(refresh.includes('invalidateSelectedTarget("discord-account-changed", target)'));
+
+  const selectionStart = source.indexOf("async function setTarget(tabId");
+  const selectionEnd = source.indexOf("\n}\n\nasync function selectFailoverTab", selectionStart);
+  const selection = source.slice(selectionStart, selectionEnd);
+  assert.ok(selection.includes("const generation = ++targetSelectionGeneration"));
+  assert.ok(selection.includes("generation !== targetSelectionGeneration"));
+
+  const messageStart = source.indexOf('if (message?.type !== "discord-tab-state"');
+  const messageEnd = source.indexOf("\n});", messageStart);
+  const messageHandler = source.slice(messageStart, messageEnd);
+  assert.ok(messageHandler.includes("const target = selectedTarget"));
+  assert.ok(messageHandler.includes("if (selectedTarget === target)"));
+});
+
 test("sends the selected account avatar and tab title", () => {
   assert.match(source, /targetSelectedMessage/);
   assert.match(source, /avatarUrl/);
