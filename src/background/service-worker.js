@@ -467,7 +467,7 @@ async function setTarget(tabId, reason = "user-selected") {
     return { ok: false, error: accountErrorMessage(error) };
   }
 
-  selectedTarget = {
+  const target = {
     tabId,
     accountId: identity.id,
     accountName: identity.displayName,
@@ -475,10 +475,14 @@ async function setTarget(tabId, reason = "user-selected") {
     avatarHash: identity.avatarHash,
     tabTitle: typeof tab.title === "string" ? tab.title.slice(0, 128) : ""
   };
+  selectedTarget = target;
   lastError = null;
   await persistState();
-  postToNativeHost(PresenceProtocol.targetSelectedMessage(selectedTarget, reason));
-  return { ok: true, selectedTarget };
+  if (selectedTarget !== target || generation !== targetSelectionGeneration) {
+    return { ok: false, error: "The account selection was superseded." };
+  }
+  postToNativeHost(PresenceProtocol.targetSelectedMessage(target, reason));
+  return { ok: true, selectedTarget: target };
 }
 
 async function selectFailoverTab(closedTabId) {
