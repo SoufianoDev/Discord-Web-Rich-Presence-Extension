@@ -1,13 +1,33 @@
 (function (scope) {
-  const protocolVersion = 1;
-  const allowedPhases = new Set(["loaded", "visibilitychange", "focus", "blur"]);
+  const protocolVersion = 2;
+  const allowedPhases = new Set(["loaded", "visibilitychange", "focus", "blur", "title"]);
+
+  function isDiscordUserId(value) {
+    return typeof value === "string" && /^\d{17,20}$/.test(value);
+  }
+
+  function safeText(value, limit = 128) {
+    return typeof value === "string"
+      ? value.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, limit)
+      : "";
+  }
+
+  function avatarUrl(accountId, avatarHash) {
+    if (!isDiscordUserId(accountId)) return "";
+    if (typeof avatarHash === "string" && /^[A-Za-z0-9_]{1,64}$/.test(avatarHash)) {
+      return `https://cdn.discordapp.com/avatars/${accountId}/${avatarHash}.png?size=128`;
+    }
+    const index = Number(accountId.slice(-1)) % 5;
+    return `https://cdn.discordapp.com/embed/avatars/${index}.png`;
+  }
 
   function validateContentMessage(message) {
     return Boolean(message && typeof message === "object" &&
       message.type === "discord-tab-state" &&
       typeof message.visible === "boolean" &&
       typeof message.focused === "boolean" &&
-      allowedPhases.has(message.phase));
+      allowedPhases.has(message.phase) &&
+      (message.title === undefined || typeof message.title === "string"));
   }
 
   function toNativeTabState(message, senderTab) {
@@ -20,78 +40,50 @@
         windowId: Number.isSafeInteger(senderTab.windowId) ? senderTab.windowId : null,
         visible: message.visible,
         focused: message.focused,
-        phase: message.phase
+        phase: message.phase,
+        title: safeText(message.title || senderTab.title, 128)
       }
     };
   }
 
   function targetSelectedMessage(target, reason = "user-selected") {
     if (!target || !Number.isSafeInteger(target.tabId) || target.tabId < 0) return null;
-    const accountId = typeof target.accountId === "string" && /^\d{17,20}$/.test(target.accountId)
-      ? target.accountId
-      : "";
+    const accountId = isDiscordUserId(target.accountId) ? target.accountId : "";
     if (!accountId) return null;
-    const accountName = typeof target.accountName === "string"
-      ? target.accountName.trim().slice(0, 48)
-      : "";
+    const accountName = safeText(target.accountName, 48);
+    const username = safeText(target.username, 48) || accountName;
     const allowedReasons = new Set(["user-selected", "same-account-failover", "background-reconnected"]);
     return {
       protocolVersion,
       type: "target-selected",
       tabId: target.tabId,
       accountId,
-      accountName,
+      accountName: accountName || username,
+      username,
+      avatarUrl: avatarUrl(accountId, target.avatarHash),
+      tabTitle: safeText(target.tabTitle, 128),
       reason: allowedReasons.has(reason) ? reason : "user-selected"
     };
   }
 
-  function normalizeActivity(source) {
-    if (!source || typeof source !== "object") return null;
-    const applicationId = String(source.application_id ?? "");
-    if (!/^\d{17,20}$/.test(applicationId)) return null;
-
-    const safeText = (value, limit = 128) =>
-      typeof value === "string" ? value.trim().slice(0, limit) : "";
-    const safeAsset = (value) => {
-      if (typeof value !== "string" || !value) return "";
-      try {
-        const url = new URL(value);
-        return url.protocol === "https:" ? url.href : "";
-      } catch {
-        return "";
-      }
-    };
-
-    const activity = {
-      application_id: applicationId,
-      name: safeText(source.name, 128) || "Better Rich Presence",
-      type: 0,
-      details: safeText(source.details),
-      state: safeText(source.state),
-      assets: {}
-    };
-
-    for (const [key, value] of [
-      ["large_image", safeAsset(source.assets?.large_image)],
-      ["small_image", safeAsset(source.assets?.small_image)],
-      ["large_text", safeText(source.assets?.large_text)],
-      ["small_text", safeText(source.assets?.small_text)]
-    ]) {
-      if (value) activity.assets[key] = value;
+  function withMessageId(message) {
+    if (!message || typeof message !== "object" || message.messageId) return message;
+    let messageId;
+    try {
+      messageId = crypto.randomUUID();
+    } catch {
+      messageId = `msg-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     }
-
-    const start = source.timestamps?.start;
-    if (Number.isSafeInteger(start) && start > 0) {
-      activity.timestamps = { start: start < 10000000000 ? start * 1000 : start };
-    }
-    return activity;
+    return { ...message, messageId };
   }
 
   scope.PresenceProtocol = Object.freeze({
     protocolVersion,
+    isDiscordUserId,
+    avatarUrl,
     validateContentMessage,
     toNativeTabState,
     targetSelectedMessage,
-    normalizeActivity
+    withMessageId
   });
 })(globalThis);

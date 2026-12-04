@@ -1,23 +1,31 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { webcrypto } from "node:crypto";
 import test from "node:test";
 import vm from "node:vm";
 
 const source = await readFile(new URL("../src/shared/protocol.js", import.meta.url), "utf8");
-const sandbox = vm.createContext({ URL });
+const sandbox = vm.createContext({ URL, crypto: webcrypto });
 vm.runInContext(source, sandbox);
 const protocol = sandbox.PresenceProtocol;
 
-test("accepts valid Discord tab lifecycle events", () => {
-  assert.equal(
-    protocol.validateContentMessage({
-      type: "discord-tab-state",
-      phase: "focus",
-      visible: true,
-      focused: true
-    }),
-    true
-  );
+test("uses protocol version 2", () => {
+  assert.equal(protocol.protocolVersion, 2);
+});
+
+test("accepts valid Discord tab lifecycle events, including title changes", () => {
+  for (const phase of ["loaded", "visibilitychange", "focus", "blur", "title"]) {
+    assert.equal(
+      protocol.validateContentMessage({
+        type: "discord-tab-state",
+        phase,
+        visible: true,
+        focused: true,
+        title: "Discord | #general"
+      }),
+      true
+    );
+  }
 });
 
 test("rejects invalid event phases", () => {
@@ -29,76 +37,80 @@ test("rejects invalid event phases", () => {
   }), false);
 });
 
-test("builds minimal tab payload without forwarding URL or page content", () => {
+test("builds tab payload with the title but without URL or page content", () => {
   const payload = protocol.toNativeTabState(
     {
       type: "discord-tab-state",
       phase: "visibilitychange",
       visible: false,
       focused: false,
+      title: "Discord | #general",
       content: "must not be forwarded"
     },
     { id: 42, windowId: 3, url: "https://discord.com/channels/private" }
   );
 
-  assert.equal(payload.protocolVersion, 1);
+  assert.equal(payload.protocolVersion, 2);
   assert.equal(payload.type, "tab-state");
   assert.deepEqual(JSON.parse(JSON.stringify(payload.tab)), {
     id: 42,
     windowId: 3,
     visible: false,
     focused: false,
-    phase: "visibilitychange"
+    phase: "visibilitychange",
+    title: "Discord | #general"
   });
   assert.equal("content" in payload, false);
   assert.equal("url" in payload, false);
 });
 
-test("normalizes a valid activity and keeps HTTPS assets only", () => {
-  const activity = protocol.normalizeActivity({
-    application_id: "123456789012345678",
-    name: "Better Rich Presence",
-    details: "Visual Studio Code",
-    state: "Editing main.rs",
-    assets: {
-      large_image: "https://cdn.example.com/vscode.png",
-      small_image: "http://cdn.example.com/rust.png",
-      large_text: "VS Code"
-    },
-    timestamps: { start: 1700000000 }
-  });
-
-  assert.equal(activity.application_id, "123456789012345678");
-  assert.equal(activity.type, 0);
-  assert.equal(activity.assets.large_image, "https://cdn.example.com/vscode.png");
-  assert.equal("small_image" in activity.assets, false);
-  assert.deepEqual(JSON.parse(JSON.stringify(activity.timestamps)), { start: 1700000000000 });
+test("falls back to the tab title and bounds it", () => {
+  const payload = protocol.toNativeTabState(
+    { type: "discord-tab-state", phase: "loaded", visible: true, focused: true },
+    { id: 7, windowId: 1, title: "A".repeat(200) }
+  );
+  assert.equal(payload.tab.title, "A".repeat(128));
 });
 
-test("rejects malformed Application IDs and invalid payloads", () => {
-  assert.equal(protocol.normalizeActivity(null), null);
-  assert.equal(protocol.normalizeActivity({ application_id: "not-an-id" }), null);
-  assert.equal(protocol.normalizeActivity({
-    application_id: "123456789012345678",
-    details: 5
-  }).details, "");
-});
-
-
-test("sends a validated Discord account ID with a bounded display name", () => {
+test("builds a validated Discord account identity payload", () => {
   const message = protocol.targetSelectedMessage(
-    { tabId: 42, accountId: "123456789012345678", accountName: "  " + "A".repeat(60) + "  " },
+    {
+      tabId: 42,
+      accountId: "123456789012345678",
+      accountName: "  " + "A".repeat(60) + "  ",
+      username: "example_user",
+      avatarHash: "abc_DEF123",
+      tabTitle: "Discord | #general"
+    },
     "background-reconnected"
   );
 
   assert.deepEqual(JSON.parse(JSON.stringify(message)), {
-    protocolVersion: 1,
+    protocolVersion: 2,
     type: "target-selected",
     tabId: 42,
     accountId: "123456789012345678",
     accountName: "A".repeat(48),
+    username: "example_user",
+    avatarUrl: "https://cdn.discordapp.com/avatars/123456789012345678/abc_DEF123.png?size=128",
+    tabTitle: "Discord | #general",
     reason: "background-reconnected"
   });
   assert.equal(protocol.targetSelectedMessage({ tabId: 42, accountName: "No ID" }), null);
   assert.equal(protocol.targetSelectedMessage({ tabId: -1, accountId: "123456789012345678" }), null);
+});
+
+test("uses a Discord default avatar when no avatar hash is available", () => {
+  assert.equal(
+    protocol.avatarUrl("123456789012345678", ""),
+    "https://cdn.discordapp.com/embed/avatars/3.png"
+  );
+  assert.equal(protocol.avatarUrl("not-an-id", "hash"), "");
+});
+
+test("adds a unique message id for host deduplication", () => {
+  const message = protocol.withMessageId({ protocolVersion: 2, type: "ping" });
+  assert.equal(typeof message.messageId, "string");
+  assert.ok(message.messageId.length > 8);
+  assert.equal(protocol.withMessageId(message).messageId, message.messageId);
 });

@@ -11,19 +11,28 @@
     <main>
       <header>
         <span class="mark" aria-hidden="true">D</span>
-        <div><h1>Discord Web Rich Presence</h1><p>Browser connection</p></div>
+        <div><h1>Discord Web Rich Presence</h1><p>Browser context for Better RPC</p></div>
       </header>
       <section class="status" aria-live="polite">
         <div class="status-row"><span class="label">Desktop app</span><strong id="native-status">Checking…</strong></div>
+        <div class="status-row"><span class="label">Desktop mode</span><strong id="native-mode">Unknown</strong></div>
         <div class="status-row"><span class="label">Discord Web tabs</span><strong id="tab-count">0</strong></div>
       </section>
       <section class="target">
         <h2>Target Discord account</h2>
         <label for="tab-select">Discord Web tab</label>
         <select id="tab-select"></select>
-        <p id="account-name" class="account-name" aria-live="polite">Loading signed-in accounts…</p>
+        <div class="account-card">
+          <img id="account-avatar" alt="" width="40" height="40" hidden>
+          <div class="account-meta">
+            <strong id="account-name">Loading…</strong>
+            <span id="account-username"></span>
+          </div>
+        </div>
         <button id="select-target" type="button">Use this account</button>
-        <p class="hint">The account name and ID are read from Discord Web memory and sent only to the local desktop app. No token, cookie, or Discord page storage is accessed.</p>
+        <p class="hint">The selected account name, username, avatar, numeric ID, and tab title are read from Discord Web and sent only to the local desktop app. No token, cookie, message, or page storage is accessed. Activity is published by the desktop app through Discord's local RPC, not injected into Discord Web.</p>
+        <p class="hint">Discord Web and Discord Desktop must be signed into the same account. If they differ, Better RPC blocks publishing and shows the mismatch.</p>
+        <p id="mode-warning" class="mode-warning" hidden>Desktop Mode is active. Switch to Web Mode in Better RPC before selecting a Web account.</p>
         <p id="target-status" class="target-status" aria-live="polite"></p>
       </section>
       <p class="notice" id="notice">The desktop Native Messaging host must be installed by Better Rich Presence.</p>
