@@ -445,7 +445,7 @@ async function listDiscordTabs() {
         accountName: identity?.displayName ?? null,
         username: identity?.username ?? null,
         avatarHash: identity?.avatarHash ?? "",
-        avatarUrl: identity ? PresenceProtocol.avatarUrl(identity.id, identity.avatarHash) : "",
+        avatarUrl: identity ? PresenceProtocol.avatarUrl(identity.id, identity.avatarHash, identity.discriminator) : "",
         tabTitle: typeof tab.title === "string" ? tab.title.slice(0, 128) : "",
         accountError: identity ? null : accountErrorMessage(error),
         selected: selectedTarget?.tabId === tab.id
