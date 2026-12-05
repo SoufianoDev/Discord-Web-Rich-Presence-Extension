@@ -38,6 +38,8 @@ Firefox removes temporary add-ons when it restarts. A persistent Firefox install
 
 **Release availability:** downloadable packages appear here after a matching `v<version>` tag is published. Until the first tagged release is published, the Releases page may be empty.
 
+**Temporary packages before the first release:** open the [Verify workflow](https://github.com/SoufianoDev/Discord-Web-Rich-Presence-Extension/actions/workflows/verify.yml), select the latest successful run, and download the `discord-web-rich-presence-chromium` or `discord-web-rich-presence-firefox` artifact. Extract it and follow the browser-specific steps above.
+
 ## How it works
 
 1. Open Discord Web and sign in.
