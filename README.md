@@ -9,12 +9,41 @@ Provides the selected Discord Web account and tab context to [Better Rich Presen
 - Chrome/Chromium 111+ or Firefox 128+.
 - The Better RPC native host installed by the desktop app.
 
+## Installation
+
+Download the package for your browser from [GitHub Releases](https://github.com/SoufianoDev/Discord-Web-Rich-Presence-Extension/releases/latest).
+
+### Chrome, Chromium, Edge, Brave, and Vivaldi
+
+1. Download and extract `discord-web-rich-presence-chromium.zip`.
+2. Open the browser's extensions page:
+   - Chrome / Chromium: `chrome://extensions`
+   - Microsoft Edge: `edge://extensions`
+   - Brave: `brave://extensions`
+   - Vivaldi: `vivaldi://extensions`
+3. Enable **Developer mode**.
+4. Select **Load unpacked** and choose the extracted `chromium` directory.
+5. Keep the extension enabled and open Discord Web.
+
+### Firefox
+
+The Firefox package is currently an unsigned experimental build. It can be loaded temporarily for testing:
+
+1. Download and extract `discord-web-rich-presence-firefox.zip`.
+2. Open `about:debugging#/runtime/this-firefox`.
+3. Select **Load Temporary Add-on**.
+4. Choose `manifest.json` from the extracted `firefox` directory.
+
+Firefox removes temporary add-ons when it restarts. A persistent Firefox installation requires a Mozilla-signed add-on; that distribution path is not available yet.
+
+**Release availability:** downloadable packages appear here after a matching `v<version>` tag is published. Until the first tagged release is published, the Releases page may be empty.
+
 ## How it works
 
 1. Open Discord Web and sign in.
 2. Open the extension popup.
 3. Select the Discord Web tab and click **Use this account**.
-4. In Better RPC, switch the main selector to **Web Mode**.
+4. In Better RPC, switch the main selector to **Browser Mode**.
 
 The extension sends the account name, username, avatar, numeric ID, and tab title to the local desktop app over Native Messaging. Better RPC compares the Web account ID with the Discord Desktop account ID. If they match, it publishes “Discord Web” with the tab title. If they differ or cannot be verified, it blocks publishing and shows why.
 
