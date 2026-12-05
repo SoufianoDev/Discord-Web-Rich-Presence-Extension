@@ -1,0 +1,49 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify source and package outputs
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          if [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match extension version $VERSION."
+            exit 1
+          fi
+          npm test
+          npm run check
+          npm run package:chromium
+          npm run package:firefox
+
+      - name: Create release packages
+        run: |
+          cd dist
+          zip -qr "$GITHUB_WORKSPACE/discord-web-rich-presence-chromium.zip" chromium
+          zip -qr "$GITHUB_WORKSPACE/discord-web-rich-presence-firefox.zip" firefox
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            "$GITHUB_WORKSPACE/discord-web-rich-presence-chromium.zip" \
+            "$GITHUB_WORKSPACE/discord-web-rich-presence-firefox.zip" \
+            --title "Discord Web Rich Presence Extension $GITHUB_REF_NAME" \
+            --generate-notes
