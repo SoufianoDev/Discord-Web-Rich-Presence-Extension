@@ -10,9 +10,8 @@ const packageJson = JSON.parse(await readFile(new URL("../package.json", import.
 
 assert.equal(chromiumManifest.manifest_version, 3);
 assert.equal(firefoxManifest.manifest_version, 3);
-assert.equal(chromiumManifest.version, "0.2.0");
-assert.equal(firefoxManifest.version, "0.2.0");
-assert.equal(packageJson.version, "0.2.0");
+assert.equal(chromiumManifest.version, packageJson.version);
+assert.equal(firefoxManifest.version, packageJson.version);
 assert.equal(chromiumManifest.background.service_worker, "src/background/service-worker.js");
 assert.ok(firefoxManifest.background.scripts.includes("src/shared/protocol.js"));
 assert.ok(firefoxManifest.background.scripts.includes("src/background/service-worker.js"));
